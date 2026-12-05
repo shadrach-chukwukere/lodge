@@ -24,6 +24,18 @@
       "favicon": "./assets/images/favicon.png"
     },
     "plugins": [
+      [
+        "expo-font",
+        {
+          "fonts": [
+            "./assets/font/SpaceGrotesk-Regular.ttf",
+            "./assets/font/SpaceGrotesk-Medium.ttf",
+            "./assets/font/SpaceGrotesk-SemiBold.ttf",
+            "./assets/font/SpaceGrotesk-Bold.ttf",
+            "./assets/font/SpaceGrotesk-Light.ttf"
+          ]
+        }
+      ],
       "expo-router",
       [
         "expo-splash-screen",
