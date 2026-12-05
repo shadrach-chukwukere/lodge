@@ -1,0 +1,147 @@
+import { FilterBar } from "@/components/filter-bar";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { router } from "expo-router";
+import { useEffect, useState } from "react";
+import {
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { startSearch } from "../lib/search-store";
+
+const KEY = "search-history";
+const SUGGESTIONS = ["Lodges in Owerri", "Umuchima", "Eziobodo", "Ihiagwa"];
+
+export default function SearchScreen() {
+  const [text, setText] = useState("");
+  const [history, setHistory] = useState<string[]>([]);
+
+  useEffect(() => {
+    AsyncStorage.getItem(KEY)
+      .then((value) => value && setHistory(JSON.parse(value)))
+      .catch(() => {});
+  }, []);
+
+  const save = (next: string[]) => {
+    setHistory(next);
+    AsyncStorage.setItem(KEY, JSON.stringify(next)).catch(() => {});
+  };
+
+  const search = (value: string) => {
+    const query = value.trim();
+    if (!query) return;
+    setText(query);
+    save([query, ...history.filter((h) => h !== query)].slice(0, 10));
+    startSearch(query);
+    router.push("/search/results");
+  };
+
+  const typed = text.trim().toLowerCase();
+  const suggestions = SUGGESTIONS.filter((s) =>
+    s.toLowerCase().includes(typed),
+  );
+
+  return (
+    <SafeAreaView style={styles.screen}>
+      <View style={styles.bar}>
+        <Pressable onPress={() => router.back()} hitSlop={10}>
+          <Text style={styles.back}>‹</Text>
+        </Pressable>
+        <TextInput
+          style={styles.input}
+          value={text}
+          onChangeText={setText}
+          onSubmitEditing={() => search(text)}
+          placeholder="Search lodges or areas"
+          placeholderTextColor="#999"
+          returnKeyType="search"
+          autoFocus
+        />
+        <Pressable onPress={() => search(text)} hitSlop={10}>
+          <Text style={styles.action}>Search</Text>
+        </Pressable>
+      </View>
+
+      <FilterBar />
+
+      <ScrollView
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={styles.list}
+      >
+        {!typed && history.length > 0 && (
+          <>
+            <View style={styles.headingRow}>
+              <Text style={styles.heading}>Recent</Text>
+              <Pressable onPress={() => save([])} hitSlop={10}>
+                <Text style={styles.muted}>Clear all</Text>
+              </Pressable>
+            </View>
+            {history.map((item) => (
+              <View key={item} style={styles.row}>
+                <Pressable style={styles.grow} onPress={() => search(item)}>
+                  <Text style={styles.item}>{item}</Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => save(history.filter((h) => h !== item))}
+                  hitSlop={10}
+                >
+                  <Text style={styles.muted}>✕</Text>
+                </Pressable>
+              </View>
+            ))}
+          </>
+        )}
+
+        <Text style={styles.heading}>Suggested</Text>
+        {suggestions.map((item) => (
+          <Pressable key={item} style={styles.row} onPress={() => search(item)}>
+            <Text style={styles.item}>{item}</Text>
+          </Pressable>
+        ))}
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: "#FFF" },
+  bar: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+  },
+  back: { fontSize: 32, color: "#111" },
+  input: {
+    flex: 1,
+    height: 42,
+    borderRadius: 21,
+    paddingHorizontal: 16,
+    backgroundColor: "#F2F2F2",
+    color: "#111",
+    fontFamily: "SpaceGroteskRegular",
+  },
+  action: { color: "#111", fontFamily: "SpaceGroteskBold" },
+  list: { paddingHorizontal: 18, paddingBottom: 30 },
+  headingRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+  },
+  heading: {
+    marginTop: 18,
+    marginBottom: 6,
+    color: "#111",
+    fontSize: 15,
+    fontFamily: "SpaceGroteskBold",
+  },
+  row: { flexDirection: "row", alignItems: "center", minHeight: 46 },
+  grow: { flex: 1, paddingVertical: 12 },
+  item: { color: "#222", fontFamily: "SpaceGroteskRegular" },
+  muted: { color: "#888", fontFamily: "SpaceGroteskMedium" },
+});

@@ -1,11 +1,12 @@
 import { StatusBar, type StatusBarStyle } from "expo-status-bar";
 import type { ReactNode } from "react";
 import {
-    KeyboardAvoidingView,
-    Platform,
-    StyleSheet,
-    type StyleProp,
-    type ViewStyle,
+  KeyboardAvoidingView,
+  Platform,
+  StyleSheet,
+  View,
+  type StyleProp,
+  type ViewStyle,
 } from "react-native";
 import { SafeAreaView, type Edge } from "react-native-safe-area-context";
 import { PullToRefreshScrollView } from "./refresh";
@@ -54,18 +55,24 @@ export function ScreenContainer({
         }
         keyboardVerticalOffset={keyboardVerticalOffset}
       >
-        <PullToRefreshScrollView
-          refreshing={refreshing}
-          onRefresh={onRefresh ?? (() => {})}
-          style={style}
-          contentContainerStyle={contentContainerStyle}
-          keyboardShouldPersistTaps={keyboardShouldPersistTaps}
-          keyboardDismissMode={keyboardDismissMode}
-          scrollEnabled={scrollEnabled}
-          showsVerticalScrollIndicator={showsVerticalScrollIndicator}
-        >
-          {children}
-        </PullToRefreshScrollView>
+        {scrollEnabled ? (
+          <PullToRefreshScrollView
+            refreshing={refreshing}
+            onRefresh={onRefresh ?? (() => {})}
+            style={style}
+            contentContainerStyle={contentContainerStyle}
+            keyboardShouldPersistTaps={keyboardShouldPersistTaps}
+            keyboardDismissMode={keyboardDismissMode}
+            scrollEnabled={scrollEnabled}
+            showsVerticalScrollIndicator={showsVerticalScrollIndicator}
+          >
+            {children}
+          </PullToRefreshScrollView>
+        ) : (
+          <View style={[styles.keyboard, style, contentContainerStyle]}>
+            {children}
+          </View>
+        )}
       </KeyboardAvoidingView>
     </SafeAreaView>
   );

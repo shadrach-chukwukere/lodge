@@ -25,6 +25,20 @@
     },
     "plugins": [
       [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow $(PRODUCT_NAME) to access your photos",
+          "colors": {
+            "cropToolbarColor": "#000000"
+          },
+          "dark": {
+            "colors": {
+              "cropToolbarColor": "#ffffff"
+            }
+          }
+        }
+      ],
+      [
         "expo-font",
         {
           "fonts": [
@@ -50,10 +64,13 @@
         {
           "icon": "./assets/images/avatar.png",
           "color": "#00A652",
-          "sounds": ["./assets/notify.mp3"],
+          "sounds": [
+            "./assets/notify.mp3"
+          ],
           "defaultChannel": "default"
         }
-      ]
+      ],
+      "expo-video"
     ],
     "experiments": {
       "typedRoutes": true,

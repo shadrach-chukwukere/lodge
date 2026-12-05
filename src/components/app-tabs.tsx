@@ -20,7 +20,7 @@ const PADDING = 5;
 const TABS = [
   { name: "index", href: "/", label: "Home", icon: Home01Icon },
   { name: "search", href: "/search", label: "Search", icon: Search01Icon },
-  { name: "saved", href: "/saved", label: "Saved", icon: HeartIcon },
+  { name: "saved", href: "/search/results", label: "Saved", icon: HeartIcon },
   {
     name: "profile",
     href: "/profile",

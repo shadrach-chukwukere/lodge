@@ -1,9 +1,16 @@
 import { ScreenContainer } from "@/components/containers";
+import EditProfile from "@/components/edit-profile";
+import { Sheet } from "@/components/sheet";
 import { accentColour } from "@/constants/color";
 import { Fonts } from "@/constants/fonts";
 import { useNotifications } from "@/hooks/use-notification";
 import {
+  BottomSheetModal,
+  useBottomSheetTimingConfigs,
+} from "@gorhom/bottom-sheet";
+import {
   ArrowUpRight01Icon,
+  Building02Icon,
   HelpCircleIcon,
   Logout01Icon,
   Notification01Icon,
@@ -11,22 +18,31 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import Constants from "expo-constants";
 import { Image } from "expo-image";
+import { openURL } from "expo-linking";
 import { router } from "expo-router";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Pressable, StyleSheet, Switch, Text, View } from "react-native";
+import { Easing } from "react-native-reanimated";
 
 const SUPPORT_EMAIL = "support@haven.app";
 
 export default function ProfileScreen() {
-  const [notificationsEnabled, setNotificationsEnabled] = useState(false);
   const { requestPermission } = useNotifications();
+  const [notificationsEnabled, setNotificationsEnabled] = useState(false);
+  const sheetRef = useRef<BottomSheetModal>(null);
+  const [open, setOpen] = useState(false);
 
+  const animationConfigs = useBottomSheetTimingConfigs({
+    duration: 250,
+    easing: Easing.out(Easing.exp),
+  });
   const version = Constants.expoConfig?.version ?? "1.0.0";
 
   return (
     <ScreenContainer
       backgroundColor="#FFFFFF"
       contentContainerStyle={styles.content}
+      onRefresh={() => console.log("refreshed")}
     >
       <View style={styles.hero}>
         <View style={styles.avatar}>
@@ -43,7 +59,7 @@ export default function ProfileScreen() {
         <Text style={styles.email}>09038030895</Text>
 
         <Pressable
-          onPress={() => router.push("/(tabs)")}
+          onPress={() => sheetRef.current?.present()}
           style={({ pressed }) => [
             styles.editButton,
             pressed && styles.pressed,
@@ -61,6 +77,14 @@ export default function ProfileScreen() {
 
       <View style={styles.section}>
         <View style={styles.card}>
+          <ActionRow
+            icon={Building02Icon}
+            label="Properties"
+            hint="Manage your properties"
+            onPress={() => router.push("/(tabs)")}
+          />
+
+          <Divider />
           <View style={styles.preferenceRow}>
             <View style={styles.iconContainer}>
               <HugeiconsIcon
@@ -102,7 +126,7 @@ export default function ProfileScreen() {
             icon={HelpCircleIcon}
             label="Contact support"
             hint={SUPPORT_EMAIL}
-            onPress={() => router.push("/(tabs)")}
+            onPress={() => openURL(`mailto:${SUPPORT_EMAIL}`)}
           />
         </View>
       </View>
@@ -115,6 +139,14 @@ export default function ProfileScreen() {
       </Pressable>
 
       <Text style={styles.version}>Haven · Version {version}</Text>
+      <Sheet
+        ref={sheetRef}
+        onClose={() => setOpen(false)}
+        snapPoints={["85%"]}
+        animationConfigs={animationConfigs}
+      >
+        <EditProfile />
+      </Sheet>
     </ScreenContainer>
   );
 }

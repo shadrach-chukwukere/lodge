@@ -1,25 +1,26 @@
+import { useHaptics } from "@/hooks/use-haptics";
 import { Loading03Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import { useEffect, type ReactNode } from "react";
 import {
-    StyleSheet,
-    View,
-    type ScrollViewProps,
-    type StyleProp,
-    type ViewStyle,
+  StyleSheet,
+  View,
+  type ScrollViewProps,
+  type StyleProp,
+  type ViewStyle,
 } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, {
-    Easing,
-    cancelAnimation,
-    interpolate,
-    runOnJS,
-    useAnimatedScrollHandler,
-    useAnimatedStyle,
-    useSharedValue,
-    withRepeat,
-    withSpring,
-    withTiming,
+  Easing,
+  cancelAnimation,
+  interpolate,
+  runOnJS,
+  useAnimatedScrollHandler,
+  useAnimatedStyle,
+  useSharedValue,
+  withRepeat,
+  withSpring,
+  withTiming,
 } from "react-native-reanimated";
 
 /** Drag distance (in px, after resistance) that arms the refresh. */
@@ -71,6 +72,7 @@ export function PullToRefreshScrollView({
   const spin = useSharedValue(0);
   const startY = useSharedValue(0);
   const released = useSharedValue(false);
+  const haptics = useHaptics();
 
   const scrollHandler = useAnimatedScrollHandler({
     onScroll: (event) => {
@@ -108,11 +110,12 @@ export function PullToRefreshScrollView({
       const dy = event.translationY;
       pull.value = dy <= 0 ? 0 : Math.min(MAX_PULL, dy * RESISTANCE);
     })
-    .onEnd(() => {
+    .onEnd(async () => {
       released.value = true;
       if (pull.value >= TRIGGER) {
         pull.value = withSpring(HOLD, SPRING);
         runOnJS(onRefresh)();
+        runOnJS(haptics.light)();
       } else {
         pull.value = withSpring(0, SPRING);
       }
