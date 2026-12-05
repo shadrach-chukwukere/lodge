@@ -1,17 +1,32 @@
-import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from "expo-router";
-import * as SplashScreen from "expo-splash-screen";
-import { useColorScheme } from "react-native";
-
-SplashScreen.preventAutoHideAsync();
+import { useFonts } from "expo-font";
+import { Stack } from "expo-router";
+import { StyleSheet, View } from "react-native";
+import { GestureHandlerRootView } from "react-native-gesture-handler";
 
 export default function RootLayout() {
-  const colorScheme = useColorScheme();
+  const [fontsLoaded] = useFonts({
+    SpaceGroteskRegular: require("../../assets/font/SpaceGrotesk-Regular.ttf"),
+    SpaceGroteskMedium: require("../../assets/font/SpaceGrotesk-Medium.ttf"),
+    SpaceGroteskSemiBold: require("../../assets/font/SpaceGrotesk-SemiBold.ttf"),
+    SpaceGroteskBold: require("../../assets/font/SpaceGrotesk-Bold.ttf"),
+    SpaceGroteskLight: require("../../assets/font/SpaceGrotesk-Light.ttf"),
+  });
+
+  if (!fontsLoaded) {
+    return <View style={styles.container} />;
+  }
 
   return (
-    <ThemeProvider value={colorScheme === "dark" ? DarkTheme : DefaultTheme}>
+    <GestureHandlerRootView style={styles.container}>
       <Stack screenOptions={{ headerShown: false }}>
         <Stack.Screen name="(tabs)" />
       </Stack>
-    </ThemeProvider>
+    </GestureHandlerRootView>
   );
 }
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+  },
+});

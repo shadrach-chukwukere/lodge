@@ -1,7 +1,7 @@
 export const Fonts = {
-  regular: "SpaceGrotesk-Regular",
-  medium: "SpaceGrotesk-Medium",
-  semiBold: "SpaceGrotesk-SemiBold",
-  bold: "SpaceGrotesk-Bold",
-  light: "SpaceGrotesk-Light",
+  regular: "SpaceGroteskRegular",
+  medium: "SpaceGroteskMedium",
+  semiBold: "SpaceGroteskSemiBold",
+  bold: "SpaceGroteskBold",
+  light: "SpaceGroteskLight",
 };
