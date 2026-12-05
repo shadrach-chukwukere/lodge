@@ -18,7 +18,7 @@ import { Pressable, StyleSheet, Switch, Text, View } from "react-native";
 const SUPPORT_EMAIL = "support@haven.app";
 
 export default function ProfileScreen() {
-  const [notificationsEnabled, setNotificationsEnabled] = useState(true);
+  const [notificationsEnabled, setNotificationsEnabled] = useState(false);
   const { requestPermission } = useNotifications();
 
   const version = Constants.expoConfig?.version ?? "1.0.0";
