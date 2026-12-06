@@ -1,6 +1,9 @@
+// Save as app/search/index.tsx
 import { FilterBar } from "@/components/filter-bar";
+import { ArrowLeft01Icon } from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { router } from "expo-router";
+import { router, Stack } from "expo-router";
 import { useEffect, useState } from "react";
 import {
   Pressable,
@@ -11,7 +14,7 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { startSearch } from "../lib/search-store";
+import { startSearch } from "../../lib/search-store";
 
 const KEY = "search-history";
 const SUGGESTIONS = ["Lodges in Owerri", "Umuchima", "Eziobodo", "Ihiagwa"];
@@ -46,10 +49,17 @@ export default function SearchScreen() {
   );
 
   return (
-    <SafeAreaView style={styles.screen}>
+    <SafeAreaView style={styles.screen} edges={["top"]}>
+      <Stack.Screen options={{ headerShown: false }} />
+
       <View style={styles.bar}>
-        <Pressable onPress={() => router.back()} hitSlop={10}>
-          <Text style={styles.back}>‹</Text>
+        <Pressable
+          style={styles.back}
+          onPress={() => router.back()}
+          hitSlop={10}
+          accessibilityLabel="Back"
+        >
+          <HugeiconsIcon icon={ArrowLeft01Icon} size={22} color="#111" />
         </Pressable>
         <TextInput
           style={styles.input}
@@ -70,6 +80,7 @@ export default function SearchScreen() {
 
       <ScrollView
         keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.list}
       >
         {!typed && history.length > 0 && (
@@ -96,12 +107,20 @@ export default function SearchScreen() {
           </>
         )}
 
-        <Text style={styles.heading}>Suggested</Text>
-        {suggestions.map((item) => (
-          <Pressable key={item} style={styles.row} onPress={() => search(item)}>
-            <Text style={styles.item}>{item}</Text>
-          </Pressable>
-        ))}
+        {suggestions.length > 0 && (
+          <>
+            <Text style={styles.heading}>Suggested</Text>
+            {suggestions.map((item) => (
+              <Pressable
+                key={item}
+                style={styles.row}
+                onPress={() => search(item)}
+              >
+                <Text style={styles.item}>{item}</Text>
+              </Pressable>
+            ))}
+          </>
+        )}
       </ScrollView>
     </SafeAreaView>
   );
@@ -116,7 +135,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 8,
   },
-  back: { fontSize: 32, color: "#111" },
+  back: { width: 32, height: 32, justifyContent: "center" },
   input: {
     flex: 1,
     height: 42,

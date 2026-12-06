@@ -1,3 +1,4 @@
+import { useAuth } from "@/lib/auth-store";
 import { BottomSheetModalProvider } from "@gorhom/bottom-sheet";
 import { useFonts } from "expo-font";
 import { Stack } from "expo-router";
@@ -13,8 +14,10 @@ export default function RootLayout() {
     SpaceGroteskBold: require("../../assets/font/SpaceGrotesk-Bold.ttf"),
     SpaceGroteskLight: require("../../assets/font/SpaceGrotesk-Light.ttf"),
   });
+  const { signedIn, ready } = useAuth();
 
-  if (!fontsLoaded) {
+  // Wait for fonts and the saved sign-in value so nothing flashes
+  if (!fontsLoaded || !ready) {
     return <View style={styles.container} />;
   }
 
@@ -23,10 +26,19 @@ export default function RootLayout() {
       <SafeAreaProvider>
         <BottomSheetModalProvider>
           <Stack screenOptions={{ headerShown: false }}>
-            <Stack.Screen name="(tabs)" />
-            <Stack.Screen name="search/index" />
-            <Stack.Screen name="search/results" />
-            <Stack.Screen name="search/viewer" />
+            {/* Not signed in: only the start screen */}
+            <Stack.Protected guard={!signedIn}>
+              <Stack.Screen name="start" />
+            </Stack.Protected>
+
+            {/* Signed in: the rest of the app */}
+            <Stack.Protected guard={signedIn}>
+              <Stack.Screen name="(tabs)" />
+              <Stack.Screen name="lodge/[id]" />
+              <Stack.Screen name="agent/[id]" />
+              <Stack.Screen name="notification" />
+              <Stack.Screen name="search/results" />
+            </Stack.Protected>
           </Stack>
         </BottomSheetModalProvider>
       </SafeAreaProvider>

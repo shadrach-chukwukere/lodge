@@ -1,14 +1,21 @@
-import { StatusBar, type StatusBarStyle } from "expo-status-bar";
 import type { ReactNode } from "react";
+import { useRef } from "react";
 import {
   KeyboardAvoidingView,
   Platform,
+  StatusBar,
+  StatusBarStyle,
   StyleSheet,
+  useWindowDimensions,
   View,
   type StyleProp,
   type ViewStyle,
 } from "react-native";
-import { SafeAreaView, type Edge } from "react-native-safe-area-context";
+import {
+  SafeAreaView,
+  useSafeAreaInsets,
+  type Edge,
+} from "react-native-safe-area-context";
 import { PullToRefreshScrollView } from "./refresh";
 
 type Props = {
@@ -26,6 +33,9 @@ type Props = {
   keyboardDismissMode?: "none" | "on-drag" | "interactive";
   scrollEnabled?: boolean;
   showsVerticalScrollIndicator?: boolean;
+  // Refresh only works if the finger starts in this top part of the screen
+  // (0.5 = top half). Set to 1 to allow from anywhere.
+  refreshZone?: number;
 };
 
 export function ScreenContainer({
@@ -33,7 +43,7 @@ export function ScreenContainer({
   refreshing = false,
   onRefresh,
   backgroundColor = "#FFFFFF",
-  statusBarStyle = "light",
+  statusBarStyle = "dark-content",
   edges = ["top", "left", "right"],
   contentContainerStyle,
   style,
@@ -43,46 +53,68 @@ export function ScreenContainer({
   keyboardDismissMode = Platform.OS === "ios" ? "interactive" : "on-drag",
   scrollEnabled = true,
   showsVerticalScrollIndicator = false,
+  refreshZone = 0.5,
 }: Props) {
-  return (
-    <SafeAreaView edges={edges} style={[styles.safeArea, { backgroundColor }]}>
-      <StatusBar style={statusBarStyle} animated={true} />
+  const insets = useSafeAreaInsets();
+  const { height } = useWindowDimensions();
 
-      <KeyboardAvoidingView
-        style={styles.keyboard}
-        behavior={
-          keyboardAvoiding && Platform.OS === "ios" ? "padding" : undefined
-        }
-        keyboardVerticalOffset={keyboardVerticalOffset}
-      >
-        {scrollEnabled ? (
-          <PullToRefreshScrollView
-            refreshing={refreshing}
-            onRefresh={onRefresh ?? (() => {})}
-            style={style}
-            contentContainerStyle={contentContainerStyle}
-            keyboardShouldPersistTaps={keyboardShouldPersistTaps}
-            keyboardDismissMode={keyboardDismissMode}
-            scrollEnabled={scrollEnabled}
-            showsVerticalScrollIndicator={showsVerticalScrollIndicator}
-          >
-            {children}
-          </PullToRefreshScrollView>
-        ) : (
-          <View style={[styles.keyboard, style, contentContainerStyle]}>
-            {children}
-          </View>
-        )}
-      </KeyboardAvoidingView>
-    </SafeAreaView>
+  // The top inset is NOT applied by SafeAreaView anymore. It is applied as
+  // padding inside the scroll content, so content starts below the status
+  // bar but scrolls up through it.
+  const padTop = edges.includes("top");
+  const safeEdges = edges.filter((e) => e !== "top");
+  const topPadding = { paddingTop: padTop ? insets.top : 0 };
+
+  // Remember where the last touch started (observing only, never blocks touches)
+  const startY = useRef(0);
+  const guardedRefresh = () => {
+    if (startY.current > height * refreshZone) return;
+    onRefresh?.();
+  };
+
+  return (
+    <View
+      style={[styles.root, { backgroundColor }]}
+      onTouchStartCapture={(e) => {
+        startY.current = e.nativeEvent.pageY;
+      }}
+    >
+      <StatusBar animated barStyle={statusBarStyle} />
+
+      <SafeAreaView edges={safeEdges} style={styles.root}>
+        <KeyboardAvoidingView
+          style={styles.root}
+          behavior={
+            keyboardAvoiding && Platform.OS === "ios" ? "padding" : undefined
+          }
+          keyboardVerticalOffset={keyboardVerticalOffset}
+        >
+          {scrollEnabled ? (
+            <PullToRefreshScrollView
+              refreshing={refreshing}
+              onRefresh={guardedRefresh}
+              style={style}
+              contentContainerStyle={[topPadding, contentContainerStyle]}
+              keyboardShouldPersistTaps={keyboardShouldPersistTaps}
+              keyboardDismissMode={keyboardDismissMode}
+              scrollEnabled={scrollEnabled}
+              showsVerticalScrollIndicator={showsVerticalScrollIndicator}
+            >
+              {children}
+            </PullToRefreshScrollView>
+          ) : (
+            <View
+              style={[styles.root, topPadding, style, contentContainerStyle]}
+            >
+              {children}
+            </View>
+          )}
+        </KeyboardAvoidingView>
+      </SafeAreaView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-  },
-  keyboard: {
-    flex: 1,
-  },
+  root: { flex: 1 },
 });

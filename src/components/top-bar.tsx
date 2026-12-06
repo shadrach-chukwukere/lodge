@@ -1,38 +1,39 @@
+// Save as components/home-header.tsx
 import { Notification01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import { Image } from "expo-image";
+import { router } from "expo-router";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-type HomeHeaderProps = {
-  firstName: string;
-  avatarUrl?: string | null;
-  hasUnreadNotifications?: boolean;
-  onNotificationPress?: () => void;
-  onAvatarPress?: () => void;
+type Props = {
+  firstName?: string;
+  avatar?: string;
+  unreadCount?: number;
+  onPressAvatar?: () => void;
 };
 
-export default function HomeHeader({
-  firstName,
-  avatarUrl = "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSfkD3KoBQF19psCD1yaXH2kWx864K7GHZbAGemCAKIdP1UjyZG0SsfpAg&s",
-  hasUnreadNotifications = false,
-  onNotificationPress,
-  onAvatarPress,
-}: HomeHeaderProps) {
-  return (
-    <View style={styles.container}>
-      <Pressable style={styles.userSection} onPress={onAvatarPress}>
-        <Image
-          source={
-            avatarUrl
-              ? { uri: avatarUrl }
-              : require("@/assets/images/avatar.png")
-          }
-          style={styles.avatar}
-          contentFit="cover"
-        />
+export function HomeHeader({
+  firstName = "Chidi",
+  avatar = "https://i.pravatar.cc/120",
+  unreadCount = 0,
+  onPressAvatar,
+}: Props) {
+  const insets = useSafeAreaInsets();
 
-        <View style={styles.greeting}>
-          <Text style={styles.hello}>Hello,</Text>
+  return (
+    <View style={[styles.wrap, { paddingTop: insets.top + 8 }]}>
+      <Pressable
+        style={styles.left}
+        onPress={onPressAvatar}
+        accessibilityLabel="Profile"
+      >
+        <Image
+          source={avatar || require("@/assets/images/avatar.png")}
+          style={styles.avatar}
+        />
+        <View>
+          <Text style={styles.hello}>Welcome back</Text>
           <Text style={styles.name} numberOfLines={1}>
             {firstName}
           </Text>
@@ -40,75 +41,47 @@ export default function HomeHeader({
       </Pressable>
 
       <Pressable
-        style={styles.notificationButton}
-        onPress={onNotificationPress}
-        hitSlop={10}
+        style={styles.bell}
+        onPress={() => router.push("/notification")}
+        accessibilityLabel="Notifications"
+        hitSlop={6}
       >
-        <HugeiconsIcon
-          icon={Notification01Icon}
-          size={25}
-          color="#171717"
-          strokeWidth={1.8}
-        />
-
-        {hasUnreadNotifications && <View style={styles.unreadDot} />}
+        <HugeiconsIcon icon={Notification01Icon} size={22} color="#111" />
+        {unreadCount > 0 && <View style={styles.dot} />}
       </Pressable>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    width: "100%",
+  wrap: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    backgroundColor: "transparent",
-    paddingVertical: 10,
+    paddingHorizontal: 10,
+    paddingBottom: 14,
   },
-  userSection: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 11,
-    flex: 1,
-  },
-  avatar: {
-    width: 45,
-    height: 45,
-    borderRadius: 23,
-    backgroundColor: "#F3F3F3",
-  },
-  greeting: {
-    gap: 2,
-  },
-  hello: {
-    fontFamily: "SpaceGroteskRegular",
-    fontSize: 12,
-    color: "#777777",
-  },
-  name: {
-    fontFamily: "SpaceGroteskSemiBold",
-    fontSize: 16,
-    color: "#171717",
-    textTransform: "capitalize",
-  },
-  notificationButton: {
+  left: { flexDirection: "row", alignItems: "center", gap: 12, flexShrink: 1 },
+  avatar: { width: 44, height: 44, borderRadius: 22, backgroundColor: "#EEE" },
+  hello: { fontSize: 12, color: "#777", fontFamily: "SpaceGroteskRegular" },
+  name: { fontSize: 18, color: "#111", fontFamily: "SpaceGroteskBold" },
+  bell: {
     width: 44,
     height: 44,
     borderRadius: 22,
     alignItems: "center",
     justifyContent: "center",
-    position: "relative",
+    backgroundColor: "#F2F2F2",
   },
-  unreadDot: {
+  dot: {
     position: "absolute",
-    top: 7,
-    right: 8,
+    top: 11,
+    right: 12,
     width: 9,
     height: 9,
     borderRadius: 5,
-    backgroundColor: "#EF4444",
+    backgroundColor: "#FF3B5C",
     borderWidth: 1.5,
-    borderColor: "#FFFFFF",
+    borderColor: "#F2F2F2",
   },
 });

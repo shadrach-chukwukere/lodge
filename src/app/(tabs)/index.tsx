@@ -1,6 +1,8 @@
-import { Lodge, LodgeFeed } from "@/components/browser";
+import { Lodge, LodgeGrid } from "@/components/browser";
 import { ScreenContainer } from "@/components/containers";
+import { HomeHeader } from "@/components/top-bar";
 import { StyleSheet, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 const LODGES: Lodge[] = [
   {
@@ -47,26 +49,29 @@ const LODGES: Lodge[] = [
 ];
 
 export default function Index() {
+  const insets = useSafeAreaInsets();
+
   return (
     <ScreenContainer
-      backgroundColor="#000000"
+      backgroundColor="#FFFFFF"
       scrollEnabled={false}
+      edges={["left", "right"]}
       keyboardAvoiding={false}
       contentContainerStyle={styles.content}
     >
+      <HomeHeader firstName="Shadrach" unreadCount={1} />
       <View style={styles.feed}>
-        <LodgeFeed lodges={LODGES} bottomOffset={90} />
+        <LodgeGrid
+          lodges={LODGES}
+          bottomOffset={90}
+          topOffset={insets.top + 12}
+        />
       </View>
     </ScreenContainer>
   );
 }
 
 const styles = StyleSheet.create({
-  content: {
-    flex: 1,
-    backgroundColor: "#000000",
-  },
-  feed: {
-    flex: 1,
-  },
+  content: { flex: 1, backgroundColor: "#FFFFFF" },
+  feed: { flex: 1 },
 });
