@@ -3,60 +3,127 @@ import EditProfile from "@/components/edit-profile";
 import { Sheet } from "@/components/sheet";
 import { accentColour } from "@/constants/color";
 import { Fonts } from "@/constants/fonts";
-import { useNotifications } from "@/hooks/use-notification";
+import { useAgentOverview } from "@/hooks/use-agent";
+import { usePushNotifications } from "@/hooks/use-notification";
+import { useAuth } from "@/lib/auth";
+import { initials } from "@/lib/format";
+import {
+  ArrowUpRight01Icon,
+  Building02Icon,
+  CheckmarkBadge01Icon,
+  HelpCircleIcon,
+  Logout01Icon,
+  Notification01Icon,
+  StarIcon,
+  UserGroupIcon,
+} from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react-native";
 import {
   BottomSheetModal,
   useBottomSheetTimingConfigs,
 } from "@gorhom/bottom-sheet";
-import {
-  ArrowUpRight01Icon,
-  Building02Icon,
-  HelpCircleIcon,
-  Logout01Icon,
-  Notification01Icon,
-} from "@hugeicons/core-free-icons";
-import { HugeiconsIcon } from "@hugeicons/react-native";
 import Constants from "expo-constants";
 import { Image } from "expo-image";
 import { openURL } from "expo-linking";
 import { router } from "expo-router";
 import { useRef, useState } from "react";
-import { Pressable, StyleSheet, Switch, Text, View } from "react-native";
+import {
+  ActivityIndicator,
+  Alert,
+  Pressable,
+  StyleSheet,
+  Switch,
+  Text,
+  View,
+} from "react-native";
 import { Easing } from "react-native-reanimated";
 
 const SUPPORT_EMAIL = "support@haven.app";
 
 export default function ProfileScreen() {
-  const { requestPermission } = useNotifications();
-  const [notificationsEnabled, setNotificationsEnabled] = useState(false);
+  const { user, profile, signOut, refreshProfile } = useAuth();
+  const { enabled, busy, setEnabled } = usePushNotifications();
+  const overview = useAgentOverview(
+    profile?.role === "agent" ? profile.id : undefined,
+  );
+
   const sheetRef = useRef<BottomSheetModal>(null);
-  const [open, setOpen] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
 
   const animationConfigs = useBottomSheetTimingConfigs({
     duration: 250,
     easing: Easing.out(Easing.exp),
   });
   const version = Constants.expoConfig?.version ?? "1.0.0";
+  const isAgent = profile?.role === "agent";
+
+  const refresh = async () => {
+    setRefreshing(true);
+    try {
+      await refreshProfile();
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  const confirmSignOut = () => {
+    Alert.alert("Sign out", "You can sign back in with Google anytime.", [
+      { text: "Cancel", style: "cancel" },
+      {
+        text: "Sign out",
+        style: "destructive",
+        onPress: () => void signOut(),
+      },
+    ]);
+  };
+
+  if (!profile) {
+    return (
+      <View style={styles.loading}>
+        <ActivityIndicator />
+      </View>
+    );
+  }
 
   return (
     <ScreenContainer
       backgroundColor="#FFFFFF"
       contentContainerStyle={styles.content}
-      onRefresh={() => console.log("refreshed")}
+      refreshing={refreshing}
+      onRefresh={() => void refresh()}
     >
       <View style={styles.hero}>
         <View style={styles.avatar}>
-          <Image
-            source={require("@/assets/images/avatar.png")}
-            style={styles.avatarInitial}
-            contentFit="cover"
-            transition={200}
-          />
+          {profile.avatar_url ? (
+            <Image
+              source={profile.avatar_url}
+              style={styles.avatarImage}
+              contentFit="cover"
+              transition={200}
+            />
+          ) : (
+            <Text style={styles.avatarInitial}>
+              {initials(profile.full_name)}
+            </Text>
+          )}
         </View>
 
-        <Text style={styles.name}>Haven User</Text>
-        <Text style={styles.email}>user@example.com</Text>
-        <Text style={styles.email}>09038030895</Text>
+        <Text style={styles.name}>{profile.full_name ?? "Haven user"}</Text>
+        {user?.email ? <Text style={styles.meta}>{user.email}</Text> : null}
+        {profile.phone ? (
+          <Text style={styles.meta}>{profile.phone}</Text>
+        ) : null}
+
+        <View style={[styles.role, isAgent && styles.roleAgent]}>
+          <HugeiconsIcon
+            icon={isAgent ? CheckmarkBadge01Icon : UserGroupIcon}
+            size={14}
+            color={isAgent ? "#FFFFFF" : "#555555"}
+          />
+          <Text style={[styles.roleText, isAgent && styles.roleTextAgent]}>
+            {isAgent ? "Agent" : "Student"}
+          </Text>
+        </View>
 
         <Pressable
           onPress={() => sheetRef.current?.present()}
@@ -75,13 +142,48 @@ export default function ProfileScreen() {
         </Pressable>
       </View>
 
+      {isAgent ? (
+        <Pressable
+          style={({ pressed }) => [
+            styles.stats,
+            pressed && styles.pressed,
+          ]}
+          onPress={() =>
+            router.push({
+              pathname: "/agent/[id]",
+              params: { id: profile.id },
+            })
+          }
+        >
+          <Stat
+            value={String(overview.data?.listing_count ?? 0)}
+            label="Listings"
+            icon={Building02Icon}
+          />
+          <Stat
+            value={String(overview.data?.follower_count ?? 0)}
+            label="Followers"
+            icon={UserGroupIcon}
+          />
+          <Stat
+            value={Number(overview.data?.rating ?? 0).toFixed(1)}
+            label="Rating"
+            icon={StarIcon}
+          />
+        </Pressable>
+      ) : null}
+
       <View style={styles.section}>
         <View style={styles.card}>
           <ActionRow
             icon={Building02Icon}
             label="Properties"
-            hint="Manage your properties"
-            onPress={() => router.push("/(tabs)")}
+            hint={
+              isAgent
+                ? "Manage your listings"
+                : "Become an agent and start listing"
+            }
+            onPress={() => router.push("/properties" as never)}
           />
 
           <Divider />
@@ -97,24 +199,15 @@ export default function ProfileScreen() {
             <View style={styles.rowContent}>
               <Text style={styles.rowLabel}>Push notifications</Text>
               <Text style={styles.rowHint}>
-                {notificationsEnabled ? "On" : "Off"}
+                {enabled ? "On" : "Off"} · New listings from agents you follow
               </Text>
             </View>
 
             <Switch
-              value={notificationsEnabled}
-              onValueChange={async (enabled) => {
-                if (enabled) {
-                  const granted = await requestPermission();
-                  setNotificationsEnabled(granted);
-                } else {
-                  setNotificationsEnabled(false);
-                }
-              }}
-              trackColor={{
-                false: "#D9D9D9",
-                true: accentColour,
-              }}
+              value={enabled}
+              onValueChange={(value) => void setEnabled(value)}
+              disabled={busy}
+              trackColor={{ false: "#D9D9D9", true: accentColour }}
               thumbColor="#FFFFFF"
               ios_backgroundColor="#D9D9D9"
             />
@@ -133,21 +226,46 @@ export default function ProfileScreen() {
 
       <Pressable
         style={({ pressed }) => [styles.signOut, pressed && styles.pressed]}
+        onPress={confirmSignOut}
       >
         <HugeiconsIcon icon={Logout01Icon} size={18} color="#E5484D" />
         <Text style={styles.signOutText}>Sign out</Text>
       </Pressable>
 
       <Text style={styles.version}>Haven · Version {version}</Text>
+
       <Sheet
         ref={sheetRef}
-        onClose={() => setOpen(false)}
         snapPoints={["85%"]}
         animationConfigs={animationConfigs}
+        scrollable
+        keyboardBehavior="interactive"
       >
-        <EditProfile />
+        <EditProfile
+          profile={profile}
+          onDone={() => sheetRef.current?.dismiss()}
+          onSaved={refreshProfile}
+        />
       </Sheet>
     </ScreenContainer>
+  );
+}
+
+function Stat({
+  value,
+  label,
+  icon,
+}: {
+  value: string;
+  label: string;
+  icon: typeof Building02Icon;
+}) {
+  return (
+    <View style={styles.stat}>
+      <HugeiconsIcon icon={icon} size={17} color="#777777" />
+      <Text style={styles.statValue}>{value}</Text>
+      <Text style={styles.statLabel}>{label}</Text>
+    </View>
   );
 }
 
@@ -186,6 +304,7 @@ function ActionRow({
 }
 
 const styles = StyleSheet.create({
+  loading: { flex: 1, alignItems: "center", justifyContent: "center" },
   content: {
     width: "100%",
     maxWidth: 640,
@@ -206,16 +325,15 @@ const styles = StyleSheet.create({
     borderRadius: 46,
     borderWidth: 3,
     borderColor: accentColour,
-    backgroundColor: "#E8F7EF",
+    backgroundColor: "#EAF4FA",
     alignItems: "center",
     justifyContent: "center",
+    overflow: "hidden",
   },
+  avatarImage: { width: "100%", height: "100%" },
   avatarInitial: {
     fontFamily: Fonts.bold,
     fontSize: 34,
-    width: 100,
-    height: 100,
-    borderRadius: 50,
     color: accentColour,
   },
   name: {
@@ -227,7 +345,7 @@ const styles = StyleSheet.create({
     textAlign: "center",
     color: "#111111",
   },
-  email: {
+  meta: {
     fontFamily: Fonts.regular,
     fontSize: 13,
     lineHeight: 19,
@@ -235,6 +353,23 @@ const styles = StyleSheet.create({
     textAlign: "center",
     color: "#777777",
   },
+  role: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    marginTop: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 20,
+    backgroundColor: "#F1F1F1",
+  },
+  roleAgent: { backgroundColor: accentColour },
+  roleText: {
+    fontFamily: Fonts.semiBold,
+    fontSize: 11,
+    color: "#555555",
+  },
+  roleTextAgent: { color: "#FFFFFF" },
   editButton: {
     flexDirection: "row",
     alignItems: "center",
@@ -251,9 +386,26 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: "#FFFFFF",
   },
-  section: {
-    gap: 7,
+  stats: {
+    flexDirection: "row",
+    paddingVertical: 14,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: "#EEEEEE",
+    backgroundColor: "#FFFFFF",
   },
+  stat: { flex: 1, alignItems: "center", gap: 3 },
+  statValue: {
+    fontFamily: Fonts.bold,
+    fontSize: 17,
+    color: "#111111",
+  },
+  statLabel: {
+    fontFamily: Fonts.regular,
+    fontSize: 11,
+    color: "#888888",
+  },
+  section: { gap: 7 },
   card: {
     backgroundColor: "#FFFFFF",
     borderWidth: 1,
@@ -274,10 +426,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  rowContent: {
-    flex: 1,
-    gap: 3,
-  },
+  rowContent: { flex: 1, gap: 3 },
   rowLabel: {
     fontFamily: Fonts.semiBold,
     fontSize: 13,
@@ -324,7 +473,5 @@ const styles = StyleSheet.create({
     color: "#999999",
     marginTop: 2,
   },
-  pressed: {
-    opacity: 0.7,
-  },
+  pressed: { opacity: 0.7 },
 });

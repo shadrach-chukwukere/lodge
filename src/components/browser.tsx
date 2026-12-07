@@ -1,9 +1,10 @@
-import { Bookmark02Icon } from "@hugeicons/core-free-icons";
+import type { Lodge } from "@/lib/types";
+import { Bookmark02Icon, Building02Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import { Image } from "expo-image";
 import { router, useFocusEffect } from "expo-router";
 import { useVideoPlayer, VideoView } from "expo-video";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   FlatList,
   Pressable,
@@ -13,35 +14,19 @@ import {
   type FlatListProps,
 } from "react-native";
 
-export type Lodge = {
-  id: string;
-  name: string;
-  location: string;
-  price: string;
-  shortNote: string;
-  description: string;
-  media: { type: "image"; urls: string[] } | { type: "video"; url: string };
-  agent: { name: string; avatar: string; whatsapp: string };
-  likes: number;
-};
+const VIEWABILITY_CONFIG = { itemVisiblePercentThreshold: 60 };
 
 type Props = {
   lodges: Lodge[];
   bottomOffset?: number;
   onEndReached?: () => void;
-  // Optional: connect to a real saved store. Without them the grid
-  // keeps its own local saved state.
   isSaved?: (id: string) => boolean;
   onToggleSave?: (lodge: Lodge) => void;
-  // Optional pull to refresh and empty state
   refreshing?: boolean;
   onRefresh?: () => void;
   ListEmptyComponent?: FlatListProps<Lodge>["ListEmptyComponent"];
-  // Optional header (e.g. agent info) that scrolls with the grid
   ListHeaderComponent?: FlatListProps<Lodge>["ListHeaderComponent"];
-  // Space above the first row (default 12). Use the status bar height
   ListFooterComponent?: FlatListProps<Lodge>["ListFooterComponent"];
-  // here if the grid should scroll through the status bar.
   topOffset?: number;
 };
 
@@ -62,7 +47,6 @@ export function LodgeGrid({
   const [focused, setFocused] = useState(true);
   const [localSaved, setLocalSaved] = useState<Record<string, boolean>>({});
 
-  // Pause everything when the user leaves this screen
   useFocusEffect(
     useCallback(() => {
       setFocused(true);
@@ -70,19 +54,17 @@ export function LodgeGrid({
     }, []),
   );
 
-  // These two must stay stable between renders
-  const viewability = useRef({ itemVisiblePercentThreshold: 60 }).current;
-  const onViewable = useRef<
+  const onViewable = useCallback<
     NonNullable<FlatListProps<Lodge>["onViewableItemsChanged"]>
   >(({ viewableItems }) => {
     setVisibleIds(new Set(viewableItems.map((v) => (v.item as Lodge).id)));
-  }).current;
+  }, []);
 
   const checkSaved = (id: string) => (isSaved ? isSaved(id) : !!localSaved[id]);
 
   const toggleSave = (lodge: Lodge) => {
     if (onToggleSave) onToggleSave(lodge);
-    else setLocalSaved((s) => ({ ...s, [lodge.id]: !s[lodge.id] }));
+    else setLocalSaved((saved) => ({ ...saved, [lodge.id]: !saved[lodge.id] }));
   };
 
   return (
@@ -100,7 +82,7 @@ export function LodgeGrid({
       ListHeaderComponent={ListHeaderComponent}
       ListFooterComponent={ListFooterComponent}
       showsVerticalScrollIndicator={false}
-      viewabilityConfig={viewability}
+      viewabilityConfig={VIEWABILITY_CONFIG}
       onViewableItemsChanged={onViewable}
       onEndReached={onEndReached}
       onEndReachedThreshold={0.5}
@@ -113,7 +95,7 @@ export function LodgeGrid({
           active={focused && visibleIds.has(item.id)}
           saved={checkSaved(item.id)}
           onSave={() => toggleSave(item)}
-          onOpen={() => router.push(`/lodge/${item.id}` as any)}
+          onOpen={() => router.push(`/lodge/${item.id}` as never)}
         />
       )}
     />
@@ -133,17 +115,30 @@ function LodgeCard({
   onSave: () => void;
   onOpen: () => void;
 }) {
+  const cover = lodge.media[0];
+
   return (
     <Pressable style={styles.card} onPress={onOpen}>
       <View style={styles.media}>
-        {lodge.media.type === "video" ? (
-          <LodgeVideo url={lodge.media.url} active={active} />
-        ) : (
+        {cover?.kind === "video" ? (
+          <LodgeVideo url={cover.url} active={active} />
+        ) : cover ? (
           <Image
-            source={lodge.media.urls[0]}
+            source={cover.url}
             style={StyleSheet.absoluteFill}
             contentFit="cover"
+            transition={160}
           />
+        ) : (
+          <View style={styles.placeholder}>
+            <HugeiconsIcon icon={Building02Icon} size={26} color="#B0B0B0" />
+          </View>
+        )}
+
+        {lodge.condition !== "New" && (
+          <View style={styles.condition}>
+            <Text style={styles.conditionText}>{lodge.condition}</Text>
+          </View>
         )}
 
         <Pressable
@@ -165,7 +160,7 @@ function LodgeCard({
         {lodge.price}
       </Text>
       <Text style={styles.note} numberOfLines={2}>
-        {lodge.shortNote}
+        {lodge.shortNote || lodge.name}
       </Text>
     </Pressable>
   );
@@ -177,7 +172,6 @@ function LodgeVideo({ url, active }: { url: string; active: boolean }) {
     p.muted = true;
   });
 
-  // Only videos currently in view play
   useEffect(() => {
     if (active) player.play();
     else player.pause();
@@ -205,6 +199,26 @@ const styles = StyleSheet.create({
     overflow: "hidden",
     backgroundColor: "#E5E5E5",
     elevation: 0,
+  },
+  placeholder: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "#F0F0F0",
+  },
+  condition: {
+    position: "absolute",
+    top: 8,
+    left: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 10,
+    backgroundColor: "rgba(0,0,0,0.45)",
+  },
+  conditionText: {
+    fontSize: 10,
+    color: "#FFF",
+    fontFamily: "SpaceGroteskMedium",
   },
   save: {
     position: "absolute",

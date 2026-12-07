@@ -1,23 +1,36 @@
 {
   "expo": {
-    "name": "FUTO",
-    "slug": "FUTO",
+    "name": "Haven",
+    "slug": "Haven",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
-    "scheme": "futo",
+    "scheme": "haven",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "icon": "./assets/expo.icon"
+      "icon": "./assets/expo.icon",
+      "bundleIdentifier": "com.haven.app",
+      "supportsTablet": true,
+      "infoPlist": {
+        "CFBundleURLTypes": [
+          {
+            "CFBundleURLSchemes": [
+              "com.googleusercontent.apps.543745215218-uiou84rr3u8pfmueuuubeu8jvkumd72l"
+            ]
+          }
+        ]
+      }
     },
     "android": {
+      "package": "com.haven.app",
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
         "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": true,
+      "permissions": ["android.permission.RECORD_AUDIO"]
     },
     "web": {
       "output": "server",
@@ -27,7 +40,7 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "Allow $(PRODUCT_NAME) to access your photos",
+          "photosPermission": "Allow $(PRODUCT_NAME) to access your photos and videos",
           "colors": {
             "cropToolbarColor": "#000000"
           },
@@ -54,7 +67,7 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#208AEF",
+          "backgroundColor": "#0077BE",
           "image": "./assets/images/splash-icon.png",
           "imageWidth": 76
         }
@@ -62,11 +75,9 @@
       [
         "expo-notifications",
         {
-          "icon": "./assets/images/avatar.png",
-          "color": "#00A652",
-          "sounds": [
-            "./assets/notify.mp3"
-          ],
+          "icon": "./assets/images/android-icon-monochrome.png",
+          "color": "#0077BE",
+          "sounds": ["./assets/notify.mp3"],
           "defaultChannel": "default"
         }
       ],
@@ -75,6 +86,16 @@
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
+    },
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "74b3f5f6-2da9-4e41-9e6d-61bea9bcf6a1"
+      }
     }
   }
 }

@@ -12,11 +12,13 @@ import {
 type InputProps = TextInputProps & {
   label: string;
   error?: string;
+  hint?: string;
 };
 
 export default function Input({
   label,
   error,
+  hint,
   style,
   onFocus,
   onBlur,
@@ -53,7 +55,11 @@ export default function Input({
         ]}
       />
 
-      {error ? <Text style={styles.errorText}>{error}</Text> : null}
+      {error ? (
+        <Text style={styles.errorText}>{error}</Text>
+      ) : hint ? (
+        <Text style={styles.hintText}>{hint}</Text>
+      ) : null}
     </View>
   );
 }
@@ -98,5 +104,10 @@ const styles = StyleSheet.create({
     fontFamily: Fonts.regular,
     fontSize: 12,
     color: "#DC2626",
+  },
+  hintText: {
+    fontFamily: Fonts.regular,
+    fontSize: 12,
+    color: "#888888",
   },
 });

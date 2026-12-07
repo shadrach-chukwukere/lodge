@@ -1,5 +1,4 @@
 import { FILTER_OPTIONS, type Filters } from "@/lib/filters";
-import { setFilters, useSearch } from "@/lib/search-store";
 import { useState } from "react";
 import {
   Modal,
@@ -12,21 +11,18 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 type Props = {
-  value?: Filters;
-  onChange?: (filters: Filters) => void;
+  value: Filters;
+  onChange: (filters: Filters) => void;
 };
 
-export function FilterBar({ value: custom, onChange }: Props) {
-  const search = useSearch();
-  const filters = custom ?? search.filters; // Saved passes its own
-  const update = onChange ?? setFilters;
+export function FilterBar({ value: filters, onChange }: Props) {
   const [openKey, setOpenKey] = useState<keyof Filters | null>(null);
   const insets = useSafeAreaInsets();
-  const open = FILTER_OPTIONS.find((f) => f.key === openKey);
+  const open = FILTER_OPTIONS.find((filter) => filter.key === openKey);
   const hasFilters = Object.values(filters).some(Boolean);
 
   const choose = (key: keyof Filters, value?: string) => {
-    update({ ...filters, [key]: value });
+    onChange({ ...filters, [key]: value });
     setOpenKey(null);
   };
 
@@ -53,7 +49,7 @@ export function FilterBar({ value: custom, onChange }: Props) {
           );
         })}
         {hasFilters && (
-          <Pressable style={styles.clear} onPress={() => update({})}>
+          <Pressable style={styles.clear} onPress={() => onChange({})}>
             <Text style={styles.clearText}>Clear</Text>
           </Pressable>
         )}

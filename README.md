@@ -1,56 +1,76 @@
-# Welcome to your Expo app 👋
+# Haven
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+Haven is a student lodging app for FUTO: browse real lodges, follow agents, save places, and get a push notification the moment an agent you follow publishes a new property. Agents manage their own listings from inside the app.
 
-## Get started
+Built with Expo (SDK 58) + Expo Router, Supabase (Postgres, Auth, Storage, Realtime, RLS) and React Query.
 
-1. Install dependencies
+## What you need
 
-   ```bash
-   npm install
-   ```
+- Node.js and npm
+- A Supabase project (fresh and empty)
+- Google Cloud OAuth clients for native Google Sign-In
+- An Expo account / EAS project for development builds and push notifications
 
-2. Start the app
+## 1. Environment
 
-   ```bash
-   npx expo start
-   ```
-
-In the output, you'll find options to open the app in a
-
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **src/app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
+Copy `.env.example` to `.env.local` and fill in:
 
 ```bash
-npm run reset-project
+EXPO_PUBLIC_SUPABASE_URL=https://your-project.supabase.co
+EXPO_PUBLIC_SUPABASE_KEY=sb_publishable_...
+EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID=...apps.googleusercontent.com
+EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID=...apps.googleusercontent.com
+EXPO_PUBLIC_GOOGLE_IOS_URL_SCHEME=com.googleusercontent.apps...
 ```
 
-This command will move the starter code to the **example** directory and create a blank **src/app** directory where you can start developing.
+`EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` is required on both platforms. The iOS client ID and reversed URL scheme are required for iOS.
 
-### Other setup steps
+`.env.local` is gitignored and is **not** uploaded by EAS. Add the same variables to the EAS project environment (Project settings → Environment variables, or `eas env:create`) before running `eas build`.
 
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
+## 2. Database
 
-## Learn more
+Run **all of `sql.txt`** in the Supabase SQL Editor. It creates the schema, RLS policies, storage buckets, realtime publication (`lodges` + `lodge_media` only), follower notifications and the Expo push trigger.
 
-To learn more about developing your project with Expo, look at the following resources:
+No seed data is inserted. Sign in, become an agent from the Properties screen, and publish the first listing.
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+## 3. Google sign-in
 
-## Join the community
+In **Supabase → Authentication → Providers → Google**:
 
-Join our community of developers creating universal apps.
+- Enable Google.
+- Client IDs: `WEB,ANDROID,IOS` — the web client ID must be first.
+- Enable **“Skip nonce check”** (required by `@react-native-google-signin/google-signin`).
+- Paste the Web Client Secret.
 
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+In Google Cloud, create OAuth clients for:
+
+- **Web** — used by Supabase to verify the ID token.
+- **Android** — package `com.haven.lodges` plus the SHA-1 of the keystore EAS uses.
+- **iOS** — bundle ID `com.haven.lodges`.
+
+The app uses `GoogleSignin.signIn()` → ID token → `supabase.auth.signInWithIdToken`. There is no browser redirect and no PKCE flow.
+
+## 4. Run it
+
+```bash
+npm install
+npx expo run:ios      # or: npx expo run:android
+```
+
+Google Sign-In and remote push **do not work in Expo Go** — use a development build (`eas build --profile development` for a device/TestFlight build).
+
+## 5. Push notifications
+
+Push is sent from Postgres itself: a trigger writes a notification row per follower, then a second trigger calls the Expo Push API through `pg_net`. No custom server is needed.
+
+- Tokens are stored in `push_tokens` when a signed-in user enables notifications.
+- Upload push credentials to EAS before testing: an APNs key for iOS and an FCM V1 service account key for Android.
+- Tapping a notification deep-links to the property. The notification database toggle controls delivery.
+
+## Checks
+
+```bash
+npx tsc --noEmit
+npx expo lint
+npx expo-doctor
+```

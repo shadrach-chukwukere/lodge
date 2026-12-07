@@ -1,4 +1,3 @@
-// Save as components/home-header.tsx
 import { Notification01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import { Image } from "expo-image";
@@ -14,8 +13,8 @@ type Props = {
 };
 
 export function HomeHeader({
-  firstName = "Chidi",
-  avatar = "https://i.pravatar.cc/120",
+  firstName = "there",
+  avatar = "",
   unreadCount = 0,
   onPressAvatar,
 }: Props) {

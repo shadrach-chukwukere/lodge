@@ -1,57 +1,403 @@
-import type { Lodge } from "@/components/browser";
-import { PRICE_RANGES, type Filters } from "./filters";
+import type { SelectedMedia } from "@/hooks/use-media-picker";
+import { formatPrice } from "./format";
+import { PRICE_RANGES } from "./filters";
+import { supabase } from "./supabase";
+import type {
+  Lodge,
+  LodgeCondition,
+  LodgeMedia,
+  MediaKind,
+} from "./types";
 
-type SearchLodge = Lodge & { amount: number; condition: string; thumbnail?: string };
+export const LODGE_PAGE_SIZE = 12;
 
-const PAGE_SIZE = 12;
-const AREAS = ["Umuchima, Owerri", "Eziobodo, Owerri", "Ihiagwa, Owerri"];
-const NAMES = ["Palm View Lodge", "Green Court", "Royal Villa", "Unity Lodge"];
-const VIDEO =
-  "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4";
+export type LodgeFilters = {
+  query?: string;
+  area?: string;
+  condition?: LodgeCondition;
+  price?: string;
+  agentId?: string;
+};
 
-// Made-up sample data
-const SAMPLE: SearchLodge[] = Array.from({ length: 36 }, (_, i) => {
-  const photo = `https://picsum.photos/seed/lodge${i}/800/1400`;
+export type LodgePage = {
+  items: Lodge[];
+  nextOffset: number | undefined;
+};
+
+type AgentRow = {
+  id: string;
+  full_name: string | null;
+  avatar_url: string | null;
+  phone: string | null;
+  is_verified: boolean;
+};
+
+type MediaRow = {
+  id: string;
+  kind: MediaKind;
+  url: string;
+  position: number;
+};
+
+export type LodgeRow = {
+  id: string;
+  agent_id: string;
+  name: string;
+  area: string;
+  location: string;
+  price_amount: number;
+  condition: LodgeCondition;
+  short_note: string;
+  description: string;
+  likes: number;
+  is_published: boolean;
+  created_at: string;
+  agent: AgentRow | AgentRow[] | null;
+  media: MediaRow[] | null;
+};
+
+export const LODGE_FIELDS = `
+  id,
+  agent_id,
+  name,
+  area,
+  location,
+  price_amount,
+  condition,
+  short_note,
+  description,
+  likes,
+  is_published,
+  created_at,
+  agent:profiles!lodges_agent_id_fkey (
+    id,
+    full_name,
+    avatar_url,
+    phone,
+    is_verified
+  ),
+  media:lodge_media (
+    id,
+    kind,
+    url,
+    position
+  )
+`;
+
+export function mapLodge(row: LodgeRow): Lodge {
+  const agent = Array.isArray(row.agent) ? row.agent[0] : row.agent;
+  const media = [...(row.media ?? [])].sort(
+    (a, b) => a.position - b.position,
+  );
+
   return {
-    id: String(i + 1),
-    name: `${NAMES[i % NAMES.length]} ${i + 1}`,
-    location: AREAS[i % AREAS.length],
-    price: `₦${150 + (i % 6) * 50},000/year`,
-    amount: (150 + (i % 6) * 50) * 1000,
-    condition: ["New", "Old", "Renovated"][Math.floor(i / 3) % 3],
-    shortNote: "Self-contain with steady water.",
-    description:
-      "Tiled room with private bathroom and kitchen, borehole water and a fenced compound.",
-    media:
-      i % 4 === 3
-        ? { type: "video", url: VIDEO }
-        : { type: "image", urls: [photo, `https://picsum.photos/seed/room${i}/800/1400`] },
-    thumbnail: photo,
-    agent: { name: "Ada", avatar: "https://i.pravatar.cc/100", whatsapp: "2348012345678" },
-    likes: 10 + i,
+    id: row.id,
+    agentId: row.agent_id,
+    name: row.name,
+    area: row.area,
+    location: row.location,
+    priceAmount: row.price_amount,
+    price: formatPrice(row.price_amount),
+    condition: row.condition,
+    shortNote: row.short_note,
+    description: row.description,
+    likes: row.likes,
+    isPublished: row.is_published,
+    media,
+    agent: {
+      id: agent?.id ?? row.agent_id,
+      name: agent?.full_name ?? "Agent",
+      avatar: agent?.avatar_url ?? null,
+      phone: agent?.phone ?? null,
+      isVerified: agent?.is_verified ?? false,
+    },
+    createdAt: row.created_at,
   };
-});
+}
 
-// Replace the body of this function with your API call
-export async function searchLodges(query: string, page: number, filters: Filters = {}) {
-  const words = query
+/** Strips filler words and punctuation before sending a websearch query. */
+function searchTerm(query?: string) {
+  if (!query) return "";
+
+  const stopWords = new Set([
+    "a",
+    "an",
+    "the",
+    "lodge",
+    "lodges",
+    "room",
+    "rooms",
+    "in",
+    "near",
+    "around",
+    "at",
+  ]);
+
+  return query
     .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, " ")
     .split(/\s+/)
-    .filter((w) => w && !["lodge", "lodges", "in"].includes(w));
-  const matches = SAMPLE.filter((l) => {
-    const text = `${l.name} ${l.location}`.toLowerCase();
-    const [min, max] = filters.price ? PRICE_RANGES[filters.price] : [0, Infinity];
-    return (
-      words.every((w) => text.includes(w)) &&
-      l.amount >= min &&
-      l.amount <= max &&
-      (!filters.area || l.location.startsWith(filters.area)) &&
-      (!filters.condition || l.condition === filters.condition)
-    );
-  });
-  const start = page * PAGE_SIZE;
+    .filter((word) => word && !stopWords.has(word))
+    .join(" ");
+}
+
+export async function fetchLodges(
+  filters: LodgeFilters,
+  offset = 0,
+  pageSize = LODGE_PAGE_SIZE,
+): Promise<LodgePage> {
+  let request = supabase
+    .from("lodges")
+    .select(LODGE_FIELDS)
+    .eq("is_published", true);
+
+  if (filters.agentId) {
+    request = request.eq("agent_id", filters.agentId);
+  }
+
+  if (filters.condition) {
+    request = request.eq("condition", filters.condition);
+  }
+
+  if (filters.area) {
+    request = request.ilike("area", `${filters.area}%`);
+  }
+
+  if (filters.price) {
+    const [min, max] = PRICE_RANGES[filters.price] ?? [0, Infinity];
+    request = request.gte("price_amount", min);
+    if (Number.isFinite(max)) request = request.lte("price_amount", max);
+  }
+
+  const term = searchTerm(filters.query);
+  if (term) {
+    request = request.textSearch("search_vector", term, {
+      config: "simple",
+      type: "websearch",
+    });
+  }
+
+  const { data, error } = await request
+    .order("created_at", { ascending: false })
+    .range(offset, offset + pageSize - 1);
+
+  if (error) throw error;
+
+  const items = ((data ?? []) as unknown as LodgeRow[]).map(mapLodge);
   return {
-    items: matches.slice(start, start + PAGE_SIZE),
-    hasMore: start + PAGE_SIZE < matches.length,
+    items,
+    nextOffset:
+      items.length === pageSize ? offset + pageSize : undefined,
   };
+}
+
+export async function fetchLodge(id: string) {
+  const { data, error } = await supabase
+    .from("lodges")
+    .select(LODGE_FIELDS)
+    .eq("id", id)
+    .maybeSingle();
+
+  if (error) throw error;
+  return data ? mapLodge(data as unknown as LodgeRow) : null;
+}
+
+export async function fetchProperties(agentId: string) {
+  const { data, error } = await supabase
+    .from("lodges")
+    .select(LODGE_FIELDS)
+    .eq("agent_id", agentId)
+    .order("created_at", { ascending: false });
+
+  if (error) throw error;
+  return ((data ?? []) as unknown as LodgeRow[]).map(mapLodge);
+}
+
+export async function fetchAgentLodges(agentId: string) {
+  const { data, error } = await supabase
+    .from("lodges")
+    .select(LODGE_FIELDS)
+    .eq("agent_id", agentId)
+    .eq("is_published", true)
+    .order("created_at", { ascending: false })
+    .limit(60);
+
+  if (error) throw error;
+  return ((data ?? []) as unknown as LodgeRow[]).map(mapLodge);
+}
+
+export type LodgeValues = {
+  name: string;
+  area: string;
+  location: string;
+  priceAmount: number;
+  condition: LodgeCondition;
+  shortNote: string;
+  description: string;
+  isPublished: boolean;
+};
+
+function toRow(values: LodgeValues) {
+  return {
+    name: values.name.trim(),
+    area: values.area.trim(),
+    location: values.location.trim(),
+    price_amount: Math.round(values.priceAmount),
+    condition: values.condition,
+    short_note: values.shortNote.trim(),
+    description: values.description.trim(),
+    is_published: values.isPublished,
+  };
+}
+
+export async function createLodge(agentId: string, values: LodgeValues) {
+  const { data, error } = await supabase
+    .from("lodges")
+    .insert({ agent_id: agentId, ...toRow(values) })
+    .select("id")
+    .single();
+
+  if (error) throw error;
+  return (data as { id: string }).id;
+}
+
+export async function updateLodge(id: string, values: LodgeValues) {
+  const { error } = await supabase
+    .from("lodges")
+    .update(toRow(values))
+    .eq("id", id);
+
+  if (error) throw error;
+}
+
+function extFromFile(file: SelectedMedia) {
+  const extension = file.fileName.split(".").pop()?.toLowerCase();
+  if (extension && /^[a-z0-9]{2,5}$/.test(extension)) return extension;
+  return file.mediaType === "video" ? "mp4" : "jpg";
+}
+
+function storagePath(url: string) {
+  const marker = "/storage/v1/object/public/lodge-media/";
+  const index = url.indexOf(marker);
+  return index >= 0 ? decodeURIComponent(url.slice(index + marker.length)) : null;
+}
+
+async function removeStoredMedia(media: LodgeMedia[]) {
+  const paths = media
+    .map((item) => storagePath(item.url))
+    .filter((path): path is string => Boolean(path));
+
+  if (paths.length === 0) return;
+  await supabase.storage.from("lodge-media").remove(paths);
+}
+
+async function uploadMedia(
+  userId: string,
+  lodgeId: string,
+  files: SelectedMedia[],
+  startPosition: number,
+) {
+  const rows: { lodge_id: string; kind: MediaKind; url: string; position: number }[] = [];
+
+  for (const [index, file] of files.entries()) {
+    const path = `${userId}/${lodgeId}/${Date.now()}-${index}.${extFromFile(file)}`;
+    const buffer = await file.file.arrayBuffer();
+    const { error } = await supabase.storage
+      .from("lodge-media")
+      .upload(path, buffer, {
+        contentType: file.mimeType,
+        upsert: false,
+      });
+
+    if (error) throw error;
+
+    const { data } = supabase.storage.from("lodge-media").getPublicUrl(path);
+    rows.push({
+      lodge_id: lodgeId,
+      kind: file.mediaType,
+      url: data.publicUrl,
+      position: startPosition + index,
+    });
+  }
+
+  return rows;
+}
+
+async function syncMedia({
+  userId,
+  lodgeId,
+  newFiles,
+  removedMedia,
+}: {
+  userId: string;
+  lodgeId: string;
+  newFiles: SelectedMedia[];
+  removedMedia: LodgeMedia[];
+}) {
+  if (removedMedia.length > 0) {
+    const ids = removedMedia.map((item) => item.id);
+    const { error } = await supabase.from("lodge_media").delete().in("id", ids);
+    if (error) throw error;
+    await removeStoredMedia(removedMedia);
+  }
+
+  if (newFiles.length === 0) return;
+
+  const { data: last } = await supabase
+    .from("lodge_media")
+    .select("position")
+    .eq("lodge_id", lodgeId)
+    .order("position", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  const startPosition = ((last as { position?: number } | null)?.position ?? -1) + 1;
+  const rows = await uploadMedia(userId, lodgeId, newFiles, startPosition);
+
+  const { error } = await supabase.from("lodge_media").insert(rows);
+  if (error) throw error;
+}
+
+export async function saveLodge({
+  userId,
+  lodgeId,
+  values,
+  newFiles = [],
+  removedMedia = [],
+}: {
+  userId: string;
+  lodgeId?: string;
+  values: LodgeValues;
+  newFiles?: SelectedMedia[];
+  removedMedia?: LodgeMedia[];
+}) {
+  const id = lodgeId ?? (await createLodge(userId, values));
+
+  if (lodgeId) {
+    await updateLodge(lodgeId, values);
+  }
+
+  await syncMedia({ userId, lodgeId: id, newFiles, removedMedia });
+  return id;
+}
+
+export async function deleteLodge(lodge: Lodge) {
+  await removeStoredMedia(lodge.media);
+
+  const { error } = await supabase.from("lodges").delete().eq("id", lodge.id);
+  if (error) throw error;
+}
+
+export async function reportLodge(
+  lodgeId: string,
+  reporterId: string,
+  reason: "scam" | "bad_info" | "unavailable" | "other",
+) {
+  const { error } = await supabase.from("reports").insert({
+    lodge_id: lodgeId,
+    reporter_id: reporterId,
+    reason,
+  });
+
+  if (error) throw error;
 }

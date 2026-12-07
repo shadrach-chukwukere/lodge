@@ -1,9 +1,19 @@
-// Save as app/lodge/[id].tsx
 import { ScreenContainer } from "@/components/containers";
+import {
+  useLodge,
+  useReportLodge,
+  useSavedIds,
+  useSaveToggle,
+} from "@/hooks/use-lodges";
+import { useAuth } from "@/lib/auth";
+import { getErrorMessage } from "@/lib/errors";
+import { digitsOnly, formatPrice, initials } from "@/lib/format";
+import type { LodgeMedia } from "@/lib/types";
 import {
   Alert02Icon,
   ArrowLeft01Icon,
   Bookmark02Icon,
+  Building02Icon,
   Location01Icon,
   Message01Icon,
   PlayIcon,
@@ -19,11 +29,11 @@ import {
   useLocalSearchParams,
 } from "expo-router";
 import { useVideoPlayer, VideoView } from "expo-video";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
+  ActivityIndicator,
   Alert,
   FlatList,
-  PanResponder,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -32,39 +42,7 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-
-type Lodge = {
-  id: string;
-  name: string;
-  location: string;
-  price: string;
-  shortNote: string;
-  description: string;
-  media: { type: "image"; urls: string[] } | { type: "video"; url: string };
-  agent: { name: string; avatar: string; whatsapp: string };
-  likes: number;
-};
-
-// DEMO DATA: every id shows this for now. Later, replace with a fetch by `id`.
-const DEMO_LODGE: Lodge = {
-  id: "2",
-  name: "Green Court",
-  location: "Akoka, Lagos",
-  price: "₦500,000/year",
-  shortNote: "Spacious mini flat with steady water.",
-  description:
-    "One bedroom and parlour, wardrobe, parking space and security at night.",
-  media: {
-    type: "video",
-    url: "https://www.pexels.com/download/video/40467236/",
-  },
-  agent: {
-    name: "Tunde",
-    avatar: "https://i.pravatar.cc/101",
-    whatsapp: "2348012345678",
-  },
-  likes: 57,
-};
+import { CountUp } from "use-count-up";
 
 const C = {
   bg: "#FFFFFF",
@@ -75,57 +53,134 @@ const C = {
   accent: "#111111",
 };
 
-export default function LodgeDetails() {
-  // The id is still passed in and ready for real data later
-  const { id } = useLocalSearchParams<{ id: string }>();
-  const lodge: Lodge = { ...DEMO_LODGE, id: id ?? DEMO_LODGE.id };
+const REPORT_REASONS = [
+  { label: "Fake or scam", value: "scam" },
+  { label: "Bad or wrong info", value: "bad_info" },
+  { label: "Already unavailable", value: "unavailable" },
+  { label: "Something else", value: "other" },
+] as const;
 
+export default function LodgeDetails() {
+  const { id } = useLocalSearchParams<{ id?: string }>();
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
-  // Taller media so photos and videos are seen bigger
   const mediaHeight = Math.min(height * 0.68, width * 1.6);
-  const [saved, setSaved] = useState(false);
+
+  const { profile } = useAuth();
+  const query = useLodge(id);
+  const saved = useSavedIds();
+  const toggleSave = useSaveToggle();
+  const report = useReportLodge();
+
+  const lodge = query.data;
+  const isSaved = lodge ? (saved.data?.has(lodge.id) ?? false) : false;
 
   const contact = async () => {
-    const text = encodeURIComponent(`Hi, I'm interested in ${lodge.name}`);
+    if (!lodge) return;
+
+    const phone = digitsOnly(lodge.agent.phone ?? "");
+    if (!phone) {
+      Alert.alert(
+        "No WhatsApp number",
+        "This agent has not added a contact number yet.",
+      );
+      return;
+    }
+
+    const text = encodeURIComponent(
+      `Hi, I'm interested in ${lodge.name} on Haven`,
+    );
+
     try {
-      await openURL(`https://wa.me/${lodge.agent.whatsapp}?text=${text}`);
+      await openURL(`https://wa.me/${phone}?text=${text}`);
     } catch {
       Alert.alert("Could not open WhatsApp");
     }
   };
 
-  // Connect this to your backend
-  const report = () => {
-    const send = (reason: string) => () => {
-      console.log("report", lodge.id, reason);
-      Alert.alert("Thanks", "Your report has been noted.");
-    };
-    Alert.alert("Report listing", "What is wrong?", [
-      { text: "Fake or scam", onPress: send("scam") },
-      { text: "Bad or wrong info", onPress: send("bad") },
-      { text: "Cancel", style: "cancel" },
+  const chooseReportReason = () => {
+    if (!lodge) return;
+
+    Alert.alert("Report listing", "What is wrong with this listing?", [
+      ...REPORT_REASONS.map((reason) => ({
+        text: reason.label,
+        onPress: () =>
+          report.mutate(
+            { lodgeId: lodge.id, reason: reason.value },
+            {
+              onSuccess: () =>
+                Alert.alert(
+                  "Thanks for the report",
+                  "Our team will review this listing.",
+                ),
+              onError: (error) =>
+                Alert.alert("Could not send report", getErrorMessage(error)),
+            },
+          ),
+      })),
+      { text: "Cancel", style: "cancel" as const },
     ]);
   };
 
+  if (query.isLoading) {
+    return (
+      <View style={styles.center}>
+        <Stack.Screen options={{ headerShown: false }} />
+        <ActivityIndicator />
+      </View>
+    );
+  }
+
+  if (query.isError) {
+    return (
+      <View style={styles.center}>
+        <Stack.Screen options={{ headerShown: false }} />
+        <Pressable onPress={() => void query.refetch()}>
+          <Text style={styles.muted}>Could not load. Tap to retry.</Text>
+        </Pressable>
+      </View>
+    );
+  }
+
+  if (!lodge) {
+    return (
+      <View style={styles.center}>
+        <Stack.Screen options={{ headerShown: false }} />
+        <Text style={styles.emptyTitle}>Listing not found</Text>
+        <Text style={styles.muted}>It may have been removed by the agent.</Text>
+        <Pressable style={styles.backHome} onPress={() => router.back()}>
+          <Text style={styles.backHomeText}>Go back</Text>
+        </Pressable>
+      </View>
+    );
+  }
+
+  const isOwner = lodge.agentId === profile?.id;
+
   return (
-    <ScreenContainer style={styles.screen}>
+    <ScreenContainer
+      style={styles.screen}
+      edges={["left", "right"]}
+      scrollEnabled={false}
+      keyboardAvoiding={false}
+    >
       <Stack.Screen options={{ headerShown: false }} />
 
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ paddingBottom: 110 + insets.bottom }}
       >
-        {/* Media */}
         <View style={{ width, height: mediaHeight, backgroundColor: "#000" }}>
-          {lodge.media.type === "video" ? (
-            <DetailVideo url={lodge.media.url} />
-          ) : (
-            <Carousel
-              urls={lodge.media.urls}
+          {lodge.media.length > 0 ? (
+            <MediaCarousel
+              media={lodge.media}
               width={width}
               height={mediaHeight}
             />
+          ) : (
+            <View style={styles.mediaPlaceholder}>
+              <HugeiconsIcon icon={Building02Icon} size={44} color="#B0B0B0" />
+            </View>
           )}
 
           <View
@@ -136,22 +191,40 @@ export default function LodgeDetails() {
               <HugeiconsIcon icon={ArrowLeft01Icon} size={20} color="#FFF" />
             </RoundButton>
             <RoundButton
-              onPress={() => setSaved((s) => !s)}
-              label={saved ? "Unsave" : "Save"}
+              onPress={() =>
+                toggleSave.mutate({
+                  lodgeId: lodge.id,
+                  saved: !isSaved,
+                })
+              }
+              label={isSaved ? "Unsave" : "Save"}
             >
               <HugeiconsIcon
                 icon={Bookmark02Icon}
                 size={20}
-                color={saved ? "#FFD60A" : "#FFF"}
-                fill={saved ? "#FFD60A" : "none"}
+                color={isSaved ? "#FFD60A" : "#FFF"}
+                fill={isSaved ? "#FFD60A" : "none"}
               />
             </RoundButton>
           </View>
         </View>
 
-        {/* Body */}
         <View style={styles.body}>
-          <Text style={styles.price}>{lodge.price}</Text>
+          <View style={styles.priceRow}>
+            <Text style={styles.price}>
+              <CountUp
+                isCounting
+                start={0}
+                end={lodge.priceAmount}
+                duration={1.5}
+                formatter={(value) => formatPrice(Math.round(value))}
+              />
+            </Text>
+            <View style={styles.condition}>
+              <Text style={styles.conditionText}>{lodge.condition}</Text>
+            </View>
+          </View>
+
           <Text style={styles.name}>{lodge.name}</Text>
 
           <View style={styles.locationRow}>
@@ -159,53 +232,81 @@ export default function LodgeDetails() {
             <Text style={styles.location}>{lodge.location}</Text>
           </View>
 
-          <Text style={styles.note}>{lodge.shortNote}</Text>
+          {lodge.shortNote ? (
+            <Text style={styles.note}>{lodge.shortNote}</Text>
+          ) : null}
 
           <View style={styles.divider} />
 
           <Text style={styles.sectionTitle}>About this place</Text>
-          <Text style={styles.description}>{lodge.description}</Text>
+          <Text style={styles.description}>
+            {lodge.description || "The agent has not added a description yet."}
+          </Text>
 
           <View style={styles.divider} />
 
           <Text style={styles.sectionTitle}>Listed by</Text>
           <Pressable
-            style={styles.agentCard}
+            style={({ pressed }) => [
+              styles.agentCard,
+              pressed && styles.pressed,
+            ]}
             onPress={() =>
               router.push({
                 pathname: "/agent/[id]",
-                params: { id: String(lodge.agent.whatsapp) },
+                params: { id: lodge.agentId },
               })
             }
           >
-            <Image source={lodge.agent.avatar} style={styles.avatar} />
-            <View style={{ flex: 1 }}>
+            <View style={styles.avatar}>
+              {lodge.agent.avatar ? (
+                <Image source={lodge.agent.avatar} style={styles.avatarImage} />
+              ) : (
+                <Text style={styles.avatarText}>
+                  {initials(lodge.agent.name)}
+                </Text>
+              )}
+            </View>
+            <View style={styles.agentText}>
               <Text style={styles.agentName}>{lodge.agent.name}</Text>
               <Text style={styles.agentSub}>Listing agent · View profile</Text>
             </View>
-            <Pressable style={styles.chatBtn} onPress={contact} hitSlop={8}>
+            <Pressable
+              style={styles.chatBtn}
+              onPress={contact}
+              hitSlop={8}
+              accessibilityLabel="Chat on WhatsApp"
+            >
               <HugeiconsIcon icon={Message01Icon} size={20} color={C.text} />
             </Pressable>
           </Pressable>
 
-          <Pressable style={styles.report} onPress={report}>
+          <Pressable style={styles.report} onPress={chooseReportReason}>
             <HugeiconsIcon icon={Alert02Icon} size={16} color={C.sub} />
             <Text style={styles.reportText}>Report this listing</Text>
           </Pressable>
         </View>
       </ScrollView>
 
-      {/* Sticky bottom bar */}
       <View style={[styles.bottomBar, { paddingBottom: insets.bottom + 12 }]}>
-        <View style={{ flex: 1 }}>
+        <View style={styles.barText}>
           <Text style={styles.barLabel}>Price</Text>
           <Text style={styles.barPrice} numberOfLines={1}>
             {lodge.price}
           </Text>
         </View>
-        <Pressable style={styles.cta} onPress={contact}>
-          <Text style={styles.ctaText}>Contact agent</Text>
-        </Pressable>
+        {isOwner ? (
+          <Pressable
+            style={styles.cta}
+            onPress={() => router.push("/properties" as never)}
+          >
+            <Text style={styles.ctaText}>Manage listing</Text>
+          </Pressable>
+        ) : (
+          <Pressable style={styles.cta} onPress={contact}>
+            <Text style={styles.ctaText}>Contact agent</Text>
+          </Pressable>
+        )}
       </View>
     </ScreenContainer>
   );
@@ -232,52 +333,69 @@ function RoundButton({
   );
 }
 
-function Carousel({
-  urls,
+function MediaCarousel({
+  media,
   width,
   height,
 }: {
-  urls: string[];
+  media: LodgeMedia[];
   width: number;
   height: number;
 }) {
   const [page, setPage] = useState(0);
-  const listRef = useRef<FlatList<string>>(null);
+  const [focused, setFocused] = useState(true);
+
+  useFocusEffect(
+    useCallback(() => {
+      setFocused(true);
+      return () => setFocused(false);
+    }, []),
+  );
 
   return (
     <View style={StyleSheet.absoluteFill}>
       <FlatList
-        ref={listRef}
-        data={urls}
+        data={media}
         horizontal
         pagingEnabled
         showsHorizontalScrollIndicator={false}
-        keyExtractor={(url, i) => `${i}-${url}`}
-        onMomentumScrollEnd={(e) =>
-          setPage(Math.round(e.nativeEvent.contentOffset.x / width))
+        keyExtractor={(item) => item.id}
+        onMomentumScrollEnd={(event) =>
+          setPage(Math.round(event.nativeEvent.contentOffset.x / width))
         }
         getItemLayout={(_, index) => ({
           length: width,
           offset: width * index,
           index,
         })}
-        renderItem={({ item }) => (
-          <Image source={item} style={{ width, height }} contentFit="cover" />
+        renderItem={({ item, index }) => (
+          <View style={{ width, height }}>
+            {item.kind === "video" ? (
+              <DetailVideo url={item.url} active={focused && index === page} />
+            ) : (
+              <Image
+                source={item.url}
+                style={{ width, height }}
+                contentFit="cover"
+                transition={160}
+              />
+            )}
+          </View>
         )}
       />
 
-      {urls.length > 1 && (
+      {media.length > 1 && (
         <>
           <View style={styles.counter}>
             <Text style={styles.counterText}>
-              {page + 1} / {urls.length}
+              {page + 1} / {media.length}
             </Text>
           </View>
-          <View style={styles.dots}>
-            {urls.map((url, i) => (
+          <View style={styles.dots} pointerEvents="none">
+            {media.map((item, index) => (
               <View
-                key={`${i}-${url}`}
-                style={[styles.dot, i === page && styles.dotActive]}
+                key={item.id}
+                style={[styles.dot, index === page && styles.dotActive]}
               />
             ))}
           </View>
@@ -296,64 +414,23 @@ const fmt = (s: number) => {
   return `${m}:${sec < 10 ? "0" : ""}${sec}`;
 };
 
-function DetailVideo({ url }: { url: string }) {
+function DetailVideo({ url, active }: { url: string; active: boolean }) {
   const [paused, setPaused] = useState(false);
-  const [focused, setFocused] = useState(true);
-  const [dragRatio, setDragRatio] = useState<number | null>(null);
-  const [barWidth, setBarWidth] = useState(1);
 
   const player = useVideoPlayer(url, (p) => {
     p.loop = true;
     p.timeUpdateEventInterval = 0.1;
-    p.play();
   });
 
   const time = useEvent(player, "timeUpdate");
   const duration = player.duration || 0;
   const current = time?.currentTime ?? 0;
-  const ratio = dragRatio ?? (duration > 0 ? clamp(current / duration) : 0);
-
-  // Pause when the user leaves this screen
-  useFocusEffect(
-    useCallback(() => {
-      setFocused(true);
-      return () => setFocused(false);
-    }, []),
-  );
+  const ratio = duration > 0 ? clamp(current / duration) : 0;
 
   useEffect(() => {
-    if (focused && !paused) player.play();
+    if (active && !paused) player.play();
     else player.pause();
-  }, [focused, paused, player]);
-
-  // Latest values for the gesture handler
-  const barRef = useRef(1);
-  const durRef = useRef(0);
-  barRef.current = barWidth;
-  durRef.current = duration;
-  const startRatio = useRef(0);
-
-  const scrubTo = (r: number) => {
-    setDragRatio(r);
-    if (durRef.current > 0) player.currentTime = r * durRef.current;
-  };
-
-  // Drag anywhere on the bar to scrub forward or back
-  const pan = useRef(
-    PanResponder.create({
-      onStartShouldSetPanResponder: () => true,
-      onMoveShouldSetPanResponder: () => true,
-      onPanResponderTerminationRequest: () => false,
-      onPanResponderGrant: (e) => {
-        startRatio.current = clamp(e.nativeEvent.locationX / barRef.current);
-        scrubTo(startRatio.current);
-      },
-      onPanResponderMove: (_, g) =>
-        scrubTo(clamp(startRatio.current + g.dx / barRef.current)),
-      onPanResponderRelease: () => setDragRatio(null),
-      onPanResponderTerminate: () => setDragRatio(null),
-    }),
-  ).current;
+  }, [active, paused, player]);
 
   return (
     <View style={StyleSheet.absoluteFill}>
@@ -365,10 +442,10 @@ function DetailVideo({ url }: { url: string }) {
         allowsPictureInPicture={false}
       />
 
-      {/* Tap once to pause, tap again to play */}
       <Pressable
         style={[StyleSheet.absoluteFill, styles.center]}
         onPress={() => setPaused((p) => !p)}
+        accessibilityLabel={paused ? "Play video" : "Pause video"}
       >
         {paused && (
           <View style={styles.playBadge}>
@@ -377,28 +454,13 @@ function DetailVideo({ url }: { url: string }) {
         )}
       </Pressable>
 
-      {/* Scrubber */}
-      <View style={styles.scrubWrap} pointerEvents="box-none">
-        <View style={styles.timeRow} pointerEvents="none">
-          <Text style={styles.timeText}>{fmt(ratio * duration)}</Text>
+      <View style={styles.scrubWrap} pointerEvents="none">
+        <View style={styles.timeRow}>
+          <Text style={styles.timeText}>{fmt(current)}</Text>
           <Text style={styles.timeText}>{fmt(duration)}</Text>
         </View>
-        <View
-          style={styles.scrub}
-          onLayout={(e) => setBarWidth(e.nativeEvent.layout.width)}
-          {...pan.panHandlers}
-        >
-          <View style={styles.track} pointerEvents="none">
-            <View style={[styles.fill, { width: `${ratio * 100}%` }]} />
-          </View>
-          <View
-            pointerEvents="none"
-            style={[
-              styles.thumb,
-              dragRatio !== null && styles.thumbActive,
-              { left: ratio * barWidth - (dragRatio !== null ? 9 : 6) },
-            ]}
-          />
+        <View style={styles.track}>
+          <View style={[styles.fill, { width: `${ratio * 100}%` }]} />
         </View>
       </View>
     </View>
@@ -407,7 +469,42 @@ function DetailVideo({ url }: { url: string }) {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: C.bg },
-  center: { alignItems: "center", justifyContent: "center" },
+  center: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 10,
+    paddingHorizontal: 32,
+  },
+  muted: {
+    fontSize: 14,
+    color: "#777",
+    textAlign: "center",
+    fontFamily: "SpaceGroteskRegular",
+  },
+  emptyTitle: {
+    fontSize: 18,
+    color: "#111",
+    fontFamily: "SpaceGroteskBold",
+  },
+  backHome: {
+    marginTop: 8,
+    paddingHorizontal: 20,
+    paddingVertical: 12,
+    borderRadius: 24,
+    backgroundColor: "#111",
+  },
+  backHomeText: {
+    color: "#FFF",
+    fontFamily: "SpaceGroteskBold",
+    fontSize: 14,
+  },
+  mediaPlaceholder: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "#F0F0F0",
+  },
   topBar: {
     position: "absolute",
     left: 14,
@@ -435,7 +532,7 @@ const styles = StyleSheet.create({
     position: "absolute",
     left: 16,
     right: 16,
-    bottom: 34,
+    bottom: 16,
   },
   timeRow: {
     flexDirection: "row",
@@ -449,7 +546,6 @@ const styles = StyleSheet.create({
     textShadowColor: "rgba(0,0,0,0.8)",
     textShadowRadius: 4,
   },
-  scrub: { height: 32, justifyContent: "center" },
   track: {
     height: 4,
     borderRadius: 2,
@@ -457,18 +553,10 @@ const styles = StyleSheet.create({
     backgroundColor: "rgba(255,255,255,0.35)",
   },
   fill: { height: 4, backgroundColor: "#FFF" },
-  thumb: {
-    position: "absolute",
-    width: 12,
-    height: 12,
-    borderRadius: 6,
-    backgroundColor: "#FFF",
-  },
-  thumbActive: { width: 18, height: 18, borderRadius: 9 },
   counter: {
     position: "absolute",
     right: 14,
-    bottom: 34,
+    bottom: 58,
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: 12,
@@ -481,7 +569,7 @@ const styles = StyleSheet.create({
   },
   dots: {
     position: "absolute",
-    bottom: 40,
+    bottom: 58,
     alignSelf: "center",
     flexDirection: "row",
     gap: 5,
@@ -493,8 +581,6 @@ const styles = StyleSheet.create({
     backgroundColor: "rgba(255,255,255,0.45)",
   },
   dotActive: { width: 18, backgroundColor: "#FFF" },
-
-  // Body sheet overlaps the media slightly for a polished look
   body: {
     marginTop: -22,
     paddingHorizontal: 20,
@@ -503,7 +589,24 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 24,
     backgroundColor: C.bg,
   },
+  priceRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 12,
+  },
   price: { fontSize: 26, color: C.text, fontFamily: "SpaceGroteskBold" },
+  condition: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 12,
+    backgroundColor: C.soft,
+  },
+  conditionText: {
+    fontSize: 11,
+    color: C.sub,
+    fontFamily: "SpaceGroteskMedium",
+  },
   name: {
     marginTop: 4,
     fontSize: 18,
@@ -545,7 +648,22 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     backgroundColor: C.soft,
   },
-  avatar: { width: 48, height: 48, borderRadius: 24 },
+  avatar: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    alignItems: "center",
+    justifyContent: "center",
+    overflow: "hidden",
+    backgroundColor: "#EAF4FA",
+  },
+  avatarImage: { width: "100%", height: "100%" },
+  avatarText: {
+    fontFamily: "SpaceGroteskBold",
+    fontSize: 17,
+    color: "#0077BE",
+  },
+  agentText: { flex: 1 },
   agentName: { fontSize: 16, color: C.text, fontFamily: "SpaceGroteskBold" },
   agentSub: {
     marginTop: 2,
@@ -569,7 +687,11 @@ const styles = StyleSheet.create({
     gap: 6,
     padding: 8,
   },
-  reportText: { fontSize: 13, color: C.sub, fontFamily: "SpaceGroteskMedium" },
+  reportText: {
+    fontSize: 13,
+    color: C.sub,
+    fontFamily: "SpaceGroteskMedium",
+  },
   bottomBar: {
     position: "absolute",
     left: 0,
@@ -584,7 +706,12 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: C.line,
   },
-  barLabel: { fontSize: 12, color: C.sub, fontFamily: "SpaceGroteskRegular" },
+  barText: { flex: 1 },
+  barLabel: {
+    fontSize: 12,
+    color: C.sub,
+    fontFamily: "SpaceGroteskRegular",
+  },
   barPrice: { fontSize: 18, color: C.text, fontFamily: "SpaceGroteskBold" },
   cta: {
     paddingHorizontal: 28,
@@ -593,4 +720,5 @@ const styles = StyleSheet.create({
     backgroundColor: C.accent,
   },
   ctaText: { color: "#FFF", fontSize: 15, fontFamily: "SpaceGroteskBold" },
+  pressed: { opacity: 0.75 },
 });

@@ -1,25 +1,28 @@
-import { Camera01Icon, UserIcon } from "@hugeicons/core-free-icons";
+import { Camera01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import { Image } from "expo-image";
 import { useEffect } from "react";
 import {
-    ActivityIndicator,
-    Pressable,
-    StyleSheet,
-    Text,
-    View,
+  ActivityIndicator,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
 } from "react-native";
 
 import { useMediaPicker, type SelectedMedia } from "@/hooks/use-media-picker";
+import { initials } from "@/lib/format";
 
 type ProfilePicturePickerProps = {
   imageUrl?: string | null;
+  name?: string | null;
   onChange?: (image: SelectedMedia | null) => void;
   size?: number;
 };
 
 export default function ProfilePicturePicker({
-  imageUrl = "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSfkD3KoBQF19psCD1yaXH2kWx864K7GHZbAGemCAKIdP1UjyZG0SsfpAg&s",
+  imageUrl = null,
+  name,
   onChange,
   size = 104,
 }: ProfilePicturePickerProps) {
@@ -62,12 +65,9 @@ export default function ProfilePicturePicker({
             transition={200}
           />
         ) : (
-          <HugeiconsIcon
-            icon={UserIcon}
-            size={size * 0.45}
-            color="#999999"
-            strokeWidth={1.5}
-          />
+          <Text style={[styles.initials, { fontSize: size * 0.3 }]}>
+            {initials(name)}
+          </Text>
         )}
 
         <View style={styles.cameraButton}>
@@ -105,14 +105,18 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     overflow: "visible",
-    backgroundColor: "#F2F2F2",
+    backgroundColor: "#EAF4FA",
     borderWidth: 1,
-    borderColor: "#EAEAEA",
+    borderColor: "#D6E8F3",
   },
   avatar: {
     width: "100%",
     height: "100%",
     borderRadius: 100,
+  },
+  initials: {
+    fontFamily: "SpaceGroteskBold",
+    color: "#0077BE",
   },
   cameraButton: {
     position: "absolute",

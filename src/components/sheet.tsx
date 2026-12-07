@@ -1,6 +1,7 @@
 import {
   BottomSheetBackdrop,
   BottomSheetModal,
+  BottomSheetScrollView,
   BottomSheetView,
   type BottomSheetBackdropProps,
   type BottomSheetProps,
@@ -22,6 +23,7 @@ type SheetProps = {
   topSafeArea?: boolean;
   bottomSafeArea?: boolean;
   keyboardBehavior?: BottomSheetProps["keyboardBehavior"];
+  scrollable?: boolean;
 };
 
 export function Sheet({
@@ -37,9 +39,9 @@ export function Sheet({
   topSafeArea = true,
   bottomSafeArea = true,
   keyboardBehavior = "interactive",
+  scrollable = false,
 }: SheetProps) {
   const insets = useSafeAreaInsets();
-
   const snapPoints = useMemo(() => points, [points]);
 
   const renderBackdrop = useCallback(
@@ -73,7 +75,17 @@ export function Sheet({
       android_keyboardInputMode="adjustResize"
       onDismiss={onClose}
     >
-      <BottomSheetView style={styles.content}>{children}</BottomSheetView>
+      {scrollable ? (
+        <BottomSheetScrollView
+          contentContainerStyle={styles.scrollContent}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
+          {children}
+        </BottomSheetScrollView>
+      ) : (
+        <BottomSheetView style={styles.content}>{children}</BottomSheetView>
+      )}
     </BottomSheetModal>
   );
 }
@@ -84,5 +96,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingTop: 12,
     paddingBottom: 16,
+  },
+  scrollContent: {
+    paddingHorizontal: 20,
+    paddingTop: 12,
+    paddingBottom: 28,
   },
 });

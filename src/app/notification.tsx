@@ -1,73 +1,82 @@
-// Save as app/notifications.tsx
 import {
-    ArrowLeft01Icon,
-    Bookmark02Icon,
-    Location01Icon,
-    Message01Icon,
+  useDeleteNotification,
+  useMarkAllNotificationsRead,
+  useMarkNotificationRead,
+  useNotificationsList,
+} from "@/hooks/use-notifications";
+import { timeAgo } from "@/lib/format";
+import type { AppNotification, NotificationKind } from "@/lib/types";
+import {
+  ArrowLeft01Icon,
+  Building02Icon,
+  InformationCircleIcon,
+  Location01Icon,
+  Message01Icon,
+  Tag01Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import { router, Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { useState } from "react";
-import { FlatList, Pressable, StyleSheet, Text, View } from "react-native";
+import {
+  ActivityIndicator,
+  Alert,
+  FlatList,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-type Kind = "message" | "area" | "saved";
-
-type Notice = {
-  id: string;
-  kind: Kind;
-  title: string;
-  body: string;
-  time: string;
-  read: boolean;
-};
-
-// DEMO DATA: replace with your backend later
-const DEMO: Notice[] = [
-  {
-    id: "1",
-    kind: "message",
-    title: "Tunde replied to you",
-    body: "Yes, Green Court is still available. You can come for inspection tomorrow.",
-    time: "5m ago",
-    read: false,
-  },
-  {
-    id: "2",
-    kind: "saved",
-    title: "Price drop on a saved lodge",
-    body: "Palm View Lodge is now ₦320,000/year.",
-    time: "2h ago",
-    read: false,
-  },
-  {
-    id: "3",
-    kind: "area",
-    title: "New lodges in Yaba",
-    body: "3 new self-contain rooms were just added near campus.",
-    time: "Yesterday",
-    read: true,
-  },
-];
-
-const ICONS = {
+const ICONS: Record<NotificationKind, typeof Building02Icon> = {
+  new_listing: Building02Icon,
+  price_drop: Tag01Icon,
   message: Message01Icon,
-  saved: Bookmark02Icon,
   area: Location01Icon,
+  system: InformationCircleIcon,
 };
+
+function targetOf(item: AppNotification) {
+  const lodgeId = item.data.lodge_id;
+  const agentId = item.data.agent_id;
+
+  if (typeof lodgeId === "string") {
+    return { pathname: "/lodge/[id]" as const, params: { id: lodgeId } };
+  }
+  if (typeof agentId === "string") {
+    return { pathname: "/agent/[id]" as const, params: { id: agentId } };
+  }
+  return null;
+}
 
 export default function NotificationsScreen() {
-  const [items, setItems] = useState<Notice[]>(DEMO);
-  const unread = items.filter((n) => !n.read).length;
+  const list = useNotificationsList();
+  const markRead = useMarkNotificationRead();
+  const markAll = useMarkAllNotificationsRead();
+  const remove = useDeleteNotification();
 
-  const markRead = (id: string) =>
-    setItems((list) =>
-      list.map((n) => (n.id === id ? { ...n, read: true } : n)),
-    );
+  const items = list.data ?? [];
+  const unread = items.filter((item) => !item.readAt).length;
 
-  const markAll = () =>
-    setItems((list) => list.map((n) => ({ ...n, read: true })));
+  const open = (item: AppNotification) => {
+    if (!item.readAt) markRead.mutate(item.id);
+
+    const target = targetOf(item);
+    if (target) {
+      router.push(target as never);
+    }
+  };
+
+  const confirmDelete = (item: AppNotification) => {
+    Alert.alert("Delete notification", "Remove this notification?", [
+      { text: "Cancel", style: "cancel" },
+      {
+        text: "Delete",
+        style: "destructive",
+        onPress: () => remove.mutate(item.id),
+      },
+    ]);
+  };
 
   return (
     <SafeAreaView style={styles.screen} edges={["top"]}>
@@ -85,47 +94,86 @@ export default function NotificationsScreen() {
         </Pressable>
         <Text style={styles.title}>Notifications</Text>
         {unread > 0 ? (
-          <Pressable onPress={markAll} hitSlop={8}>
+          <Pressable
+            onPress={() => markAll.mutate()}
+            hitSlop={8}
+            disabled={markAll.isPending}
+          >
             <Text style={styles.markAll}>Mark all read</Text>
           </Pressable>
         ) : (
-          <View style={{ width: 80 }} />
+          <View style={styles.spacer} />
         )}
       </View>
 
-      <FlatList
-        data={items}
-        keyExtractor={(item) => item.id}
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={[
-          styles.list,
-          items.length === 0 && styles.listEmpty,
-        ]}
-        ListEmptyComponent={<Text style={styles.empty}>No notifications</Text>}
-        renderItem={({ item }) => (
-          <Pressable
-            style={[styles.row, !item.read && styles.rowUnread]}
-            onPress={() => markRead(item.id)}
-          >
-            <View style={styles.iconCircle}>
-              <HugeiconsIcon icon={ICONS[item.kind]} size={20} color="#111" />
-            </View>
-
-            <View style={styles.content}>
-              <View style={styles.titleRow}>
-                <Text style={styles.rowTitle} numberOfLines={1}>
-                  {item.title}
-                </Text>
-                {!item.read && <View style={styles.dot} />}
-              </View>
-              <Text style={styles.body} numberOfLines={2}>
-                {item.body}
+      {list.isLoading ? (
+        <View style={styles.center}>
+          <ActivityIndicator />
+        </View>
+      ) : list.isError ? (
+        <Pressable style={styles.center} onPress={() => void list.refetch()}>
+          <Text style={styles.message}>
+            Could not load notifications. Tap to retry.
+          </Text>
+        </Pressable>
+      ) : (
+        <FlatList
+          data={items}
+          keyExtractor={(item) => item.id}
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={[
+            styles.list,
+            items.length === 0 && styles.listEmpty,
+          ]}
+          refreshing={list.isRefetching}
+          onRefresh={() => void list.refetch()}
+          ListEmptyComponent={
+            <View style={styles.center}>
+              <Text style={styles.emptyTitle}>{"You're all caught up"}</Text>
+              <Text style={styles.message}>
+                {
+                  "Follow agents and we'll tell you the moment they publish a new property."
+                }
               </Text>
-              <Text style={styles.time}>{item.time}</Text>
             </View>
-          </Pressable>
-        )}
-      />
+          }
+          renderItem={({ item }) => (
+            <Pressable
+              style={({ pressed }) => [
+                styles.row,
+                !item.readAt && styles.rowUnread,
+                pressed && styles.pressed,
+              ]}
+              onPress={() => open(item)}
+              onLongPress={() => confirmDelete(item)}
+              delayLongPress={350}
+            >
+              <View style={styles.iconCircle}>
+                <HugeiconsIcon
+                  icon={ICONS[item.kind]}
+                  size={20}
+                  color="#111"
+                />
+              </View>
+
+              <View style={styles.content}>
+                <View style={styles.titleRow}>
+                  <Text style={styles.rowTitle} numberOfLines={1}>
+                    {item.title}
+                  </Text>
+                  {!item.readAt && <View style={styles.dot} />}
+                </View>
+                {item.body ? (
+                  <Text style={styles.body} numberOfLines={2}>
+                    {item.body}
+                  </Text>
+                ) : null}
+                <Text style={styles.time}>{timeAgo(item.createdAt)}</Text>
+              </View>
+            </Pressable>
+          )}
+        />
+      )}
     </SafeAreaView>
   );
 }
@@ -149,19 +197,34 @@ const styles = StyleSheet.create({
   },
   title: { fontSize: 18, color: "#111", fontFamily: "SpaceGroteskBold" },
   markAll: {
-    width: 80,
+    width: 90,
     textAlign: "right",
     fontSize: 13,
     color: "#111",
     fontFamily: "SpaceGroteskMedium",
   },
+  spacer: { width: 90 },
   list: { paddingHorizontal: 14, paddingTop: 6, paddingBottom: 40, gap: 8 },
   listEmpty: { flexGrow: 1, justifyContent: "center" },
-  empty: {
+  center: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 32,
+    paddingVertical: 60,
+    gap: 8,
+  },
+  emptyTitle: {
+    fontSize: 17,
+    color: "#111",
+    fontFamily: "SpaceGroteskBold",
+  },
+  message: {
     textAlign: "center",
     color: "#777",
-    fontSize: 15,
-    fontFamily: "SpaceGroteskMedium",
+    fontSize: 14,
+    lineHeight: 21,
+    fontFamily: "SpaceGroteskRegular",
   },
   row: {
     flexDirection: "row",
@@ -169,7 +232,8 @@ const styles = StyleSheet.create({
     padding: 14,
     borderRadius: 16,
   },
-  rowUnread: { backgroundColor: "#F7F7F7" },
+  rowUnread: { backgroundColor: "#F5FAFD" },
+  pressed: { opacity: 0.75 },
   iconCircle: {
     width: 44,
     height: 44,
@@ -186,7 +250,7 @@ const styles = StyleSheet.create({
     color: "#111",
     fontFamily: "SpaceGroteskBold",
   },
-  dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: "#FF3B5C" },
+  dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: "#0077BE" },
   body: {
     fontSize: 13,
     lineHeight: 19,

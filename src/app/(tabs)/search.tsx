@@ -1,5 +1,5 @@
-// Save as app/search/index.tsx
 import { FilterBar } from "@/components/filter-bar";
+import type { Filters } from "@/lib/filters";
 import { ArrowLeft01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -14,7 +14,6 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { startSearch } from "../../lib/search-store";
 
 const KEY = "search-history";
 const SUGGESTIONS = ["Lodges in Owerri", "Umuchima", "Eziobodo", "Ihiagwa"];
@@ -22,6 +21,7 @@ const SUGGESTIONS = ["Lodges in Owerri", "Umuchima", "Eziobodo", "Ihiagwa"];
 export default function SearchScreen() {
   const [text, setText] = useState("");
   const [history, setHistory] = useState<string[]>([]);
+  const [filters, setFilters] = useState<Filters>({});
 
   useEffect(() => {
     AsyncStorage.getItem(KEY)
@@ -37,15 +37,21 @@ export default function SearchScreen() {
   const search = (value: string) => {
     const query = value.trim();
     if (!query) return;
+
     setText(query);
-    save([query, ...history.filter((h) => h !== query)].slice(0, 10));
-    startSearch(query);
-    router.push("/search/results");
+    save([query, ...history.filter((item) => item !== query)].slice(0, 10));
+    router.push({
+      pathname: "/search/results",
+      params: {
+        q: query,
+        filters: JSON.stringify(filters),
+      },
+    });
   };
 
   const typed = text.trim().toLowerCase();
-  const suggestions = SUGGESTIONS.filter((s) =>
-    s.toLowerCase().includes(typed),
+  const suggestions = SUGGESTIONS.filter((item) =>
+    item.toLowerCase().includes(typed),
   );
 
   return (
@@ -76,7 +82,7 @@ export default function SearchScreen() {
         </Pressable>
       </View>
 
-      <FilterBar />
+      <FilterBar value={filters} onChange={setFilters} />
 
       <ScrollView
         keyboardShouldPersistTaps="handled"

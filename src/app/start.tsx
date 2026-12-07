@@ -1,19 +1,25 @@
-// Save as app/start.tsx and make it the first screen of your app
 import { accentColour } from "@/constants/color";
 import { useHaptics } from "@/hooks/use-haptics";
+import { useAuth } from "@/lib/auth";
+import { getErrorMessage } from "@/lib/errors";
+import { GoogleSignInCancelled } from "@/lib/google";
 import { Image } from "expo-image";
 import { router, Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { useEffect, useState } from "react";
+import {
+  ActivityIndicator,
+  Alert,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Path } from "react-native-svg";
 
-// Change this to your real home route
-const HOME_ROUTE = "/(tabs)";
-
-// Swap for your own image, e.g. require("@/assets/images/start.jpg")
-const HERO = "https://picsum.photos/id/1018/1000/1400";
+const HERO =
+  "https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?auto=format&fit=crop&w=1000&q=80";
 
 function GoogleIcon({ size = 20 }: { size?: number }) {
   return (
@@ -40,12 +46,30 @@ function GoogleIcon({ size = 20 }: { size?: number }) {
 
 export default function StartScreen() {
   const insets = useSafeAreaInsets();
-  const [asAgent, setAsAgent] = useState(false);
   const haptics = useHaptics();
+  const { session, signIn } = useAuth();
+  const [asAgent, setAsAgent] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (session) router.replace("/(tabs)");
+  }, [session]);
 
   const continueWithGoogle = async () => {
-    await haptics.success();
-    router.replace(HOME_ROUTE as any);
+    if (busy) return;
+    setBusy(true);
+
+    try {
+      await haptics.light();
+      await signIn(asAgent);
+      await haptics.success();
+      router.replace("/(tabs)");
+    } catch (error) {
+      if (error instanceof GoogleSignInCancelled) return;
+      Alert.alert("Sign-in failed", getErrorMessage(error));
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
@@ -53,7 +77,6 @@ export default function StartScreen() {
       <Stack.Screen options={{ headerShown: false }} />
       <StatusBar style="light" />
 
-      {/* Image at the top */}
       <View style={styles.hero}>
         <Image
           source={HERO}
@@ -63,29 +86,43 @@ export default function StartScreen() {
         <View style={styles.shade} />
       </View>
 
-      {/* Text */}
       <View style={styles.textBlock}>
         <Text style={styles.title}>Find your next lodge</Text>
         <Text style={styles.subtitle}>
-          Browse verified lodges near campus and chat directly with agents.
+          Browse verified lodges near campus, follow trusted agents and get
+          notified the moment a new room is listed.
         </Text>
       </View>
 
-      {/* Bottom: checkbox + Google button */}
       <View style={[styles.bottom, { paddingBottom: insets.bottom + 20 }]}>
-        <Pressable style={styles.google} onPress={continueWithGoogle}>
+        <Pressable
+          style={({ pressed }) => [
+            styles.google,
+            pressed && styles.pressed,
+            busy && styles.disabled,
+          ]}
+          onPress={continueWithGoogle}
+          disabled={busy}
+        >
           <View style={styles.gBadge}>
-            <GoogleIcon />
+            {busy ? (
+              <ActivityIndicator size="small" color="#4285F4" />
+            ) : (
+              <GoogleIcon />
+            )}
           </View>
-          <Text style={styles.googleText}>Continue with Google</Text>
+          <Text style={styles.googleText}>
+            {busy ? "Signing in..." : "Continue with Google"}
+          </Text>
         </Pressable>
 
         <Pressable
           style={styles.checkRow}
-          onPress={() => setAsAgent((v) => !v)}
+          onPress={() => setAsAgent((value) => !value)}
           accessibilityRole="checkbox"
           accessibilityState={{ checked: asAgent }}
           hitSlop={8}
+          disabled={busy}
         >
           <View style={[styles.box, asAgent && styles.boxChecked]}>
             {asAgent && <Text style={styles.tick}>✓</Text>}
@@ -142,6 +179,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     gap: 10,
+    backgroundColor: "#F5F5F5",
   },
   gBadge: {
     width: 24,
@@ -151,6 +189,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     backgroundColor: "#FFF",
   },
-  gText: { fontSize: 14, color: "#4285F4", fontFamily: "SpaceGroteskBold" },
   googleText: { color: "#000", fontSize: 16, fontFamily: "SpaceGroteskBold" },
+  pressed: { opacity: 0.8 },
+  disabled: { opacity: 0.6 },
 });

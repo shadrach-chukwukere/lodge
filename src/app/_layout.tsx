@@ -1,12 +1,34 @@
-import { useAuth } from "@/lib/auth-store";
+import { AuthProvider, useAuth } from "@/lib/auth";
+import { registerPushToken } from "@/lib/push";
+import { queryClient } from "@/lib/query-client";
+import { RealtimeSync } from "@/lib/realtime";
+import { useNotificationObserver } from "@/hooks/use-notification";
 import { BottomSheetModalProvider } from "@gorhom/bottom-sheet";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { useFonts } from "expo-font";
 import { Stack } from "expo-router";
+import * as SplashScreen from "expo-splash-screen";
+import { useEffect } from "react";
 import { StyleSheet, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
-export default function RootLayout() {
+SplashScreen.preventAutoHideAsync().catch(() => {});
+
+function PushSync() {
+  const { profile } = useAuth();
+
+  useEffect(() => {
+    if (!profile?.push_enabled) return;
+
+    void registerPushToken(profile.id);
+  }, [profile?.id, profile?.push_enabled]);
+
+  return null;
+}
+
+function RootNavigator() {
+  const { initializing } = useAuth();
   const [fontsLoaded] = useFonts({
     SpaceGroteskRegular: require("../../assets/font/SpaceGrotesk-Regular.ttf"),
     SpaceGroteskMedium: require("../../assets/font/SpaceGrotesk-Medium.ttf"),
@@ -14,33 +36,53 @@ export default function RootLayout() {
     SpaceGroteskBold: require("../../assets/font/SpaceGrotesk-Bold.ttf"),
     SpaceGroteskLight: require("../../assets/font/SpaceGrotesk-Light.ttf"),
   });
-  const { signedIn, ready } = useAuth();
 
-  // Wait for fonts and the saved sign-in value so nothing flashes
-  if (!fontsLoaded || !ready) {
-    return <View style={styles.container} />;
-  }
+  const ready = fontsLoaded && !initializing;
 
+  useEffect(() => {
+    if (ready) void SplashScreen.hideAsync();
+  }, [ready]);
+
+  if (!ready) return <View style={styles.container} />;
+
+  return <ReadyNavigator />;
+}
+
+function ReadyNavigator() {
+  const { session } = useAuth();
+  useNotificationObserver(Boolean(session));
+
+  return (
+    <Stack screenOptions={{ headerShown: false }}>
+      <Stack.Protected guard={!session}>
+        <Stack.Screen name="start" />
+      </Stack.Protected>
+
+      <Stack.Protected guard={Boolean(session)}>
+        <Stack.Screen name="(tabs)" />
+        <Stack.Screen name="lodge/[id]" />
+        <Stack.Screen name="agent/[id]" />
+        <Stack.Screen name="notification" />
+        <Stack.Screen name="search/results" />
+        <Stack.Screen name="properties" />
+      </Stack.Protected>
+    </Stack>
+  );
+}
+
+export default function RootLayout() {
   return (
     <GestureHandlerRootView style={styles.container}>
       <SafeAreaProvider>
-        <BottomSheetModalProvider>
-          <Stack screenOptions={{ headerShown: false }}>
-            {/* Not signed in: only the start screen */}
-            <Stack.Protected guard={!signedIn}>
-              <Stack.Screen name="start" />
-            </Stack.Protected>
-
-            {/* Signed in: the rest of the app */}
-            <Stack.Protected guard={signedIn}>
-              <Stack.Screen name="(tabs)" />
-              <Stack.Screen name="lodge/[id]" />
-              <Stack.Screen name="agent/[id]" />
-              <Stack.Screen name="notification" />
-              <Stack.Screen name="search/results" />
-            </Stack.Protected>
-          </Stack>
-        </BottomSheetModalProvider>
+        <QueryClientProvider client={queryClient}>
+          <AuthProvider>
+            <BottomSheetModalProvider>
+              <RealtimeSync />
+              <PushSync />
+              <RootNavigator />
+            </BottomSheetModalProvider>
+          </AuthProvider>
+        </QueryClientProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>
   );

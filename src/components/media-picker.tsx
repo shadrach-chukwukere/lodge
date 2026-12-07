@@ -9,16 +9,18 @@ import { useMediaPicker, type SelectedMedia } from "@/hooks/use-media-picker";
 type MediaPickerProps = {
   minCount?: number;
   maxCount?: number;
+  mediaType?: "image" | "video" | "mixed";
   onChange?: (media: SelectedMedia[]) => void;
 };
 
 export default function MediaPicker({
   minCount = 1,
   maxCount = 5,
+  mediaType = "image",
   onChange,
 }: MediaPickerProps) {
   const { media, pickMedia, removeMedia, loading, error } = useMediaPicker({
-    mediaType: "image",
+    mediaType,
     mode: "multiple",
     minCount,
     maxCount,
@@ -28,6 +30,8 @@ export default function MediaPicker({
   useEffect(() => {
     onChange?.(media);
   }, [media, onChange]);
+
+  if (maxCount < 1) return null;
 
   const uploadButton = (
     <Pressable
@@ -73,6 +77,12 @@ export default function MediaPicker({
               transition={150}
             />
 
+            {item.mediaType === "video" && (
+              <View style={styles.videoBadge}>
+                <Text style={styles.videoBadgeText}>▶</Text>
+              </View>
+            )}
+
             <Pressable
               onPress={() => removeMedia(item.id)}
               hitSlop={8}
@@ -95,7 +105,8 @@ export default function MediaPicker({
         <Text style={styles.errorText}>{error}</Text>
       ) : (
         <Text style={styles.helperText}>
-          {media.length}/{maxCount} images selected
+          {media.length}/{maxCount} {mediaType === "image" ? "images" : "files"}{" "}
+          selected
           {minCount > 1 ? ` · Minimum ${minCount}` : ""}
         </Text>
       )}
@@ -130,6 +141,18 @@ const styles = StyleSheet.create({
     height: "100%",
     borderRadius: 12,
   },
+  videoBadge: {
+    position: "absolute",
+    left: 6,
+    bottom: 6,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "rgba(0,0,0,0.55)",
+  },
+  videoBadgeText: { color: "#FFF", fontSize: 10 },
   removeButton: {
     position: "absolute",
     top: -7,
