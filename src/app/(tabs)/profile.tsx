@@ -8,6 +8,10 @@ import { usePushNotifications } from "@/hooks/use-notification";
 import { useAuth } from "@/lib/auth";
 import { initials } from "@/lib/format";
 import {
+  BottomSheetModal,
+  useBottomSheetTimingConfigs,
+} from "@gorhom/bottom-sheet";
+import {
   ArrowUpRight01Icon,
   Building02Icon,
   CheckmarkBadge01Icon,
@@ -18,10 +22,6 @@ import {
   UserGroupIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react-native";
-import {
-  BottomSheetModal,
-  useBottomSheetTimingConfigs,
-} from "@gorhom/bottom-sheet";
 import Constants from "expo-constants";
 import { Image } from "expo-image";
 import { openURL } from "expo-linking";
@@ -144,10 +144,7 @@ export default function ProfileScreen() {
 
       {isAgent ? (
         <Pressable
-          style={({ pressed }) => [
-            styles.stats,
-            pressed && styles.pressed,
-          ]}
+          style={({ pressed }) => [styles.stats, pressed && styles.pressed]}
           onPress={() =>
             router.push({
               pathname: "/agent/[id]",
@@ -318,6 +315,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     paddingHorizontal: 20,
     paddingVertical: 22,
+    marginTop: 30,
   },
   avatar: {
     width: 92,

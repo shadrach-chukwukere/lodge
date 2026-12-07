@@ -1,13 +1,8 @@
 import type { SelectedMedia } from "@/hooks/use-media-picker";
-import { formatPrice } from "./format";
 import { PRICE_RANGES } from "./filters";
+import { formatPrice } from "./format";
 import { supabase } from "./supabase";
-import type {
-  Lodge,
-  LodgeCondition,
-  LodgeMedia,
-  MediaKind,
-} from "./types";
+import type { Lodge, LodgeCondition, LodgeMedia, MediaKind } from "./types";
 
 export const LODGE_PAGE_SIZE = 12;
 
@@ -86,9 +81,7 @@ export const LODGE_FIELDS = `
 
 export function mapLodge(row: LodgeRow): Lodge {
   const agent = Array.isArray(row.agent) ? row.agent[0] : row.agent;
-  const media = [...(row.media ?? [])].sort(
-    (a, b) => a.position - b.position,
-  );
+  const media = [...(row.media ?? [])].sort((a, b) => a.position - b.position);
 
   return {
     id: row.id,
@@ -146,10 +139,22 @@ export async function fetchLodges(
   offset = 0,
   pageSize = LODGE_PAGE_SIZE,
 ): Promise<LodgePage> {
+  const {
+    data: { user },
+    error: authError,
+  } = await supabase.auth.getUser();
+
+  if (authError) throw authError;
+
   let request = supabase
     .from("lodges")
     .select(LODGE_FIELDS)
     .eq("is_published", true);
+
+  // Exclude the current user's own lodges from public browsing.
+  if (user) {
+    request = request.neq("agent_id", user.id);
+  }
 
   if (filters.agentId) {
     request = request.eq("agent_id", filters.agentId);
@@ -165,11 +170,16 @@ export async function fetchLodges(
 
   if (filters.price) {
     const [min, max] = PRICE_RANGES[filters.price] ?? [0, Infinity];
+
     request = request.gte("price_amount", min);
-    if (Number.isFinite(max)) request = request.lte("price_amount", max);
+
+    if (Number.isFinite(max)) {
+      request = request.lte("price_amount", max);
+    }
   }
 
   const term = searchTerm(filters.query);
+
   if (term) {
     request = request.textSearch("search_vector", term, {
       config: "simple",
@@ -184,10 +194,10 @@ export async function fetchLodges(
   if (error) throw error;
 
   const items = ((data ?? []) as unknown as LodgeRow[]).map(mapLodge);
+
   return {
     items,
-    nextOffset:
-      items.length === pageSize ? offset + pageSize : undefined,
+    nextOffset: items.length === pageSize ? offset + pageSize : undefined,
   };
 }
 
@@ -279,7 +289,9 @@ function extFromFile(file: SelectedMedia) {
 function storagePath(url: string) {
   const marker = "/storage/v1/object/public/lodge-media/";
   const index = url.indexOf(marker);
-  return index >= 0 ? decodeURIComponent(url.slice(index + marker.length)) : null;
+  return index >= 0
+    ? decodeURIComponent(url.slice(index + marker.length))
+    : null;
 }
 
 async function removeStoredMedia(media: LodgeMedia[]) {
@@ -297,7 +309,12 @@ async function uploadMedia(
   files: SelectedMedia[],
   startPosition: number,
 ) {
-  const rows: { lodge_id: string; kind: MediaKind; url: string; position: number }[] = [];
+  const rows: {
+    lodge_id: string;
+    kind: MediaKind;
+    url: string;
+    position: number;
+  }[] = [];
 
   for (const [index, file] of files.entries()) {
     const path = `${userId}/${lodgeId}/${Date.now()}-${index}.${extFromFile(file)}`;
@@ -351,7 +368,8 @@ async function syncMedia({
     .limit(1)
     .maybeSingle();
 
-  const startPosition = ((last as { position?: number } | null)?.position ?? -1) + 1;
+  const startPosition =
+    ((last as { position?: number } | null)?.position ?? -1) + 1;
   const rows = await uploadMedia(userId, lodgeId, newFiles, startPosition);
 
   const { error } = await supabase.from("lodge_media").insert(rows);

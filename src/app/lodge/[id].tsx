@@ -29,11 +29,12 @@ import {
   useLocalSearchParams,
 } from "expo-router";
 import { useVideoPlayer, VideoView } from "expo-video";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
   FlatList,
+  PanResponder,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -161,8 +162,10 @@ export default function LodgeDetails() {
     <ScreenContainer
       style={styles.screen}
       edges={["left", "right"]}
-      scrollEnabled={false}
+      scrollEnabled={true}
       keyboardAvoiding={false}
+      refreshing={query.isRefetching}
+      onRefresh={() => void query.refetch()}
     >
       <Stack.Screen options={{ headerShown: false }} />
 
@@ -292,7 +295,13 @@ export default function LodgeDetails() {
         <View style={styles.barText}>
           <Text style={styles.barLabel}>Price</Text>
           <Text style={styles.barPrice} numberOfLines={1}>
-            {lodge.price}
+            <CountUp
+              isCounting
+              start={0}
+              end={lodge.priceAmount}
+              duration={1.5}
+              formatter={(value) => formatPrice(Math.round(value))}
+            />
           </Text>
         </View>
         {isOwner ? (
@@ -344,6 +353,7 @@ function MediaCarousel({
 }) {
   const [page, setPage] = useState(0);
   const [focused, setFocused] = useState(true);
+  const [scrubbing, setScrubbing] = useState(false);
 
   useFocusEffect(
     useCallback(() => {
@@ -358,6 +368,7 @@ function MediaCarousel({
         data={media}
         horizontal
         pagingEnabled
+        scrollEnabled={!scrubbing}
         showsHorizontalScrollIndicator={false}
         keyExtractor={(item) => item.id}
         onMomentumScrollEnd={(event) =>
@@ -371,7 +382,11 @@ function MediaCarousel({
         renderItem={({ item, index }) => (
           <View style={{ width, height }}>
             {item.kind === "video" ? (
-              <DetailVideo url={item.url} active={focused && index === page} />
+              <DetailVideo
+                url={item.url}
+                active={focused && index === page}
+                onScrubbingChange={setScrubbing}
+              />
             ) : (
               <Image
                 source={item.url}
@@ -414,8 +429,21 @@ const fmt = (s: number) => {
   return `${m}:${sec < 10 ? "0" : ""}${sec}`;
 };
 
-function DetailVideo({ url, active }: { url: string; active: boolean }) {
+function DetailVideo({
+  url,
+  active,
+  onScrubbingChange,
+}: {
+  url: string;
+  active: boolean;
+  onScrubbingChange: (scrubbing: boolean) => void;
+}) {
   const [paused, setPaused] = useState(false);
+  const [scrubbing, setScrubbing] = useState(false);
+  const [scrubRatio, setScrubRatio] = useState(0);
+  const trackWidth = useRef(0);
+  const startRatio = useRef(0);
+  const scrubActive = useRef(false);
 
   const player = useVideoPlayer(url, (p) => {
     p.loop = true;
@@ -425,12 +453,56 @@ function DetailVideo({ url, active }: { url: string; active: boolean }) {
   const time = useEvent(player, "timeUpdate");
   const duration = player.duration || 0;
   const current = time?.currentTime ?? 0;
-  const ratio = duration > 0 ? clamp(current / duration) : 0;
+  const playRatio = duration > 0 ? clamp(current / duration) : 0;
+  const ratio = scrubbing ? scrubRatio : playRatio;
+  const shownTime = scrubbing ? scrubRatio * duration : current;
 
   useEffect(() => {
-    if (active && !paused) player.play();
+    if (active && !paused && !scrubbing) player.play();
     else player.pause();
-  }, [active, paused, player]);
+  }, [active, paused, scrubbing, player]);
+
+  const pan = useMemo(() => {
+    const finish = (r: number | null) => {
+      if (r !== null && player.duration > 0) {
+        player.currentTime = r * player.duration;
+        setScrubRatio(r);
+      }
+      scrubActive.current = false;
+      setScrubbing(false);
+      onScrubbingChange(false);
+    };
+
+    return PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onMoveShouldSetPanResponder: () => true,
+      onPanResponderTerminationRequest: () => false,
+      onPanResponderGrant: (e) => {
+        if (trackWidth.current <= 0 || !(player.duration > 0)) {
+          scrubActive.current = false;
+          return;
+        }
+        scrubActive.current = true;
+        startRatio.current = clamp(
+          e.nativeEvent.locationX / trackWidth.current,
+        );
+        setScrubRatio(startRatio.current);
+        setScrubbing(true);
+        onScrubbingChange(true);
+      },
+      onPanResponderMove: (_, g) => {
+        if (!scrubActive.current) return;
+        setScrubRatio(clamp(startRatio.current + g.dx / trackWidth.current));
+      },
+      onPanResponderRelease: (_, g) => {
+        if (!scrubActive.current) return;
+        finish(clamp(startRatio.current + g.dx / trackWidth.current));
+      },
+      onPanResponderTerminate: () => {
+        if (scrubActive.current) finish(null);
+      },
+    });
+  }, [player, onScrubbingChange]);
 
   return (
     <View style={StyleSheet.absoluteFill}>
@@ -454,14 +526,33 @@ function DetailVideo({ url, active }: { url: string; active: boolean }) {
         )}
       </Pressable>
 
-      <View style={styles.scrubWrap} pointerEvents="none">
-        <View style={styles.timeRow}>
-          <Text style={styles.timeText}>{fmt(current)}</Text>
-          <Text style={styles.timeText}>{fmt(duration)}</Text>
+      <View style={styles.scrubWrap} pointerEvents="box-none">
+        <Text style={styles.timeText}>{fmt(shownTime)}</Text>
+        <View
+          style={styles.scrubHit}
+          onLayout={(e) => {
+            trackWidth.current = e.nativeEvent.layout.width;
+          }}
+          accessibilityRole="adjustable"
+          accessibilityLabel="Video position"
+          {...pan.panHandlers}
+        >
+          <View
+            style={[styles.track, scrubbing && styles.trackActive]}
+            pointerEvents="none"
+          >
+            <View style={[styles.fill, { width: `${ratio * 100}%` }]} />
+          </View>
+          <View
+            pointerEvents="none"
+            style={[
+              styles.thumb,
+              scrubbing && styles.thumbActive,
+              { left: `${ratio * 100}%` },
+            ]}
+          />
         </View>
-        <View style={styles.track}>
-          <View style={[styles.fill, { width: `${ratio * 100}%` }]} />
-        </View>
+        <Text style={styles.timeText}>{fmt(duration)}</Text>
       </View>
     </View>
   );
@@ -532,13 +623,12 @@ const styles = StyleSheet.create({
     position: "absolute",
     left: 16,
     right: 16,
-    bottom: 16,
-  },
-  timeRow: {
+    bottom: 28,
     flexDirection: "row",
-    justifyContent: "space-between",
-    marginBottom: 2,
+    alignItems: "center",
+    gap: 10,
   },
+  scrubHit: { flex: 1, height: 36, justifyContent: "center" },
   timeText: {
     color: "#FFF",
     fontSize: 11,
@@ -552,11 +642,26 @@ const styles = StyleSheet.create({
     overflow: "hidden",
     backgroundColor: "rgba(255,255,255,0.35)",
   },
-  fill: { height: 4, backgroundColor: "#FFF" },
+  trackActive: { height: 6, borderRadius: 3 },
+  fill: { height: "100%", backgroundColor: "#FFF" },
+  thumb: {
+    position: "absolute",
+    width: 12,
+    height: 12,
+    borderRadius: 6,
+    marginLeft: -6,
+    backgroundColor: "#FFF",
+  },
+  thumbActive: {
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    marginLeft: -9,
+  },
   counter: {
     position: "absolute",
     right: 14,
-    bottom: 58,
+    bottom: 72,
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: 12,
@@ -569,7 +674,7 @@ const styles = StyleSheet.create({
   },
   dots: {
     position: "absolute",
-    bottom: 58,
+    bottom: 72,
     alignSelf: "center",
     flexDirection: "row",
     gap: 5,

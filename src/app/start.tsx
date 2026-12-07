@@ -16,7 +16,6 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import Svg, { Path } from "react-native-svg";
 
 const HERO =
   "https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?auto=format&fit=crop&w=1000&q=80";
@@ -38,7 +37,7 @@ function GoogleIcon({ size = 20 }: { size?: number }) {
       />
       <Path
         fill="#EA4335"
-        d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
+        d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.30-4.53 6.16-4.53z"
       />
     </Svg>
   );
@@ -50,12 +49,45 @@ export default function StartScreen() {
   const { session, signIn } = useAuth();
   const [asAgent, setAsAgent] = useState(false);
   const [busy, setBusy] = useState(false);
+  // Age-gate & terms state
+  const [isOver13, setIsOver13] = useState<boolean | null>(null);
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
 
   useEffect(() => {
     if (session) router.replace("/(tabs)");
   }, [session]);
 
   const continueWithGoogle = async () => {
+    // Requires terms acceptance and age verification
+    if (!acceptedTerms) {
+      Alert.alert("Terms required", "Please accept the Terms and Privacy Policy before signing in.");
+      return;
+    }
+    if (isOver13 === false) {
+      Alert.alert("Age required", "You must be at least 13 years old to use Haven.");
+      return;
+    }
+    if (isOver13 === null) {
+      // User hasn't answered yet — prompt them
+      Alert.alert(
+        "Age verification",
+        "How old are you? You must be 13 or older.\n\n" +
+          "(If you are under 13, please have a parent or guardian sign in for you.)",
+        [
+          {
+            text: "I'm 13 or older",
+            onPress: () => setIsOver13(true),
+            style: "default",
+          },
+          {
+            text: "I'm under 13",
+            onPress: () => setIsOver13(false),
+            style: "cancel",
+          },
+        ],
+      );
+      return;
+    }
     if (busy) return;
     setBusy(true);
 
@@ -116,6 +148,37 @@ export default function StartScreen() {
           </Text>
         </Pressable>
 
+        {/* Terms acceptance */}
+        <Pressable
+          style={styles.checkRow}
+          onPress={() => setAcceptedTerms((value) => !value)}
+          accessibilityRole="checkbox"
+          accessibilityState={{ checked: acceptedTerms }}
+          hitSlop={8}
+          disabled={busy}
+        >
+          <View style={[styles.box, acceptedTerms && styles.boxChecked]}>
+            {acceptedTerms && <Text style={styles.tick}>✓</Text>}
+          </View>
+          <Text style={styles.checkText}>I accept Terms & Privacy Policy</Text>
+        </Pressable>
+
+        {/* Age verification prompt (shown if not answered yet) */}
+        {isOver13 === null && (
+          <Pressable
+            style={styles.checkRow}
+            onPress={() => setIsOver13(true)}
+            accessibilityRole="checkbox"
+            accessibilityState={{ checked: false }}
+            hitSlop={8}
+          >
+            <View style={[styles.box, false && styles.boxChecked]}>
+              {/* empty - just for layout */}
+            </View>
+            <Text style={styles.checkText}>I am 13 or older</Text>
+          </Pressable>
+        )}
+
         <Pressable
           style={styles.checkRow}
           onPress={() => setAsAgent((value) => !value)}
@@ -154,24 +217,6 @@ const styles = StyleSheet.create({
     fontFamily: "SpaceGroteskRegular",
   },
   bottom: { paddingHorizontal: 24, paddingTop: 24, gap: 16, marginBottom: 30 },
-  checkRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    justifyContent: "center",
-  },
-  box: {
-    width: 22,
-    height: 22,
-    borderRadius: 6,
-    borderWidth: 1.5,
-    borderColor: "#BBB",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  boxChecked: { backgroundColor: accentColour, borderColor: "#111" },
-  tick: { color: "#FFF", fontSize: 14, lineHeight: 16, fontWeight: "700" },
-  checkText: { fontSize: 14, color: "#222", fontFamily: "SpaceGroteskMedium" },
   google: {
     height: 54,
     borderRadius: 27,
@@ -192,4 +237,22 @@ const styles = StyleSheet.create({
   googleText: { color: "#000", fontSize: 16, fontFamily: "SpaceGroteskBold" },
   pressed: { opacity: 0.8 },
   disabled: { opacity: 0.6 },
+  checkRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    justifyContent: "center",
+  },
+  box: {
+    width: 22,
+    height: 22,
+    borderRadius: 6,
+    borderWidth: 1.5,
+    borderColor: "#BBB",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  boxChecked: { backgroundColor: accentColour, borderColor: "#111" },
+  tick: { color: "#FFF", fontSize: 14, lineHeight: 16, fontWeight: "700" },
+  checkText: { fontSize: 14, color: "#222", fontFamily: "SpaceGroteskMedium" },
 });

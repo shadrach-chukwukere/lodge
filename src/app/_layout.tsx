@@ -1,8 +1,8 @@
+import { useNotificationObserver } from "@/hooks/use-notification";
 import { AuthProvider, useAuth } from "@/lib/auth";
 import { registerPushToken } from "@/lib/push";
 import { queryClient } from "@/lib/query-client";
 import { RealtimeSync } from "@/lib/realtime";
-import { useNotificationObserver } from "@/hooks/use-notification";
 import { BottomSheetModalProvider } from "@gorhom/bottom-sheet";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { useFonts } from "expo-font";

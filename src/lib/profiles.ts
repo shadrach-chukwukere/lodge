@@ -1,15 +1,10 @@
 import type { User } from "@supabase/supabase-js";
 
 import type { SelectedMedia } from "@/hooks/use-media-picker";
-import { fetchAgentLodges } from "./lodges";
 import { isFollowing } from "./follows";
+import { fetchAgentLodges } from "./lodges";
 import { supabase } from "./supabase";
-import type {
-  AgentProfile,
-  Lodge,
-  Profile,
-  UserRole,
-} from "./types";
+import type { AgentProfile, Lodge, Profile, UserRole } from "./types";
 
 type ProfileRow = {
   id: string;
@@ -121,10 +116,7 @@ export async function upgradeToAgent(id: string) {
 export async function updateProfileRow(
   id: string,
   patch: Partial<
-    Pick<
-      Profile,
-      "full_name" | "phone" | "bio" | "avatar_url" | "push_enabled"
-    >
+    Pick<Profile, "full_name" | "phone" | "bio" | "avatar_url" | "push_enabled">
   >,
 ) {
   const { data, error } = await supabase
@@ -134,7 +126,17 @@ export async function updateProfileRow(
     .select("*")
     .single();
 
-  if (error) throw error;
+  if (error) {
+    console.log({
+      message: error.message,
+      code: error.code,
+      details: error.details,
+      hint: error.hint,
+      userId: id,
+    });
+
+    throw error;
+  }
   return mapProfile(data as ProfileRow);
 }
 
@@ -185,10 +187,12 @@ async function uploadAvatar(userId: string, file: SelectedMedia) {
   const path = `${userId}/avatar-${Date.now()}.${extension}`;
   const buffer = await file.file.arrayBuffer();
 
-  const { error } = await supabase.storage.from("avatars").upload(path, buffer, {
-    contentType: file.mimeType,
-    upsert: true,
-  });
+  const { error } = await supabase.storage
+    .from("avatars")
+    .upload(path, buffer, {
+      contentType: file.mimeType,
+      upsert: true,
+    });
 
   if (error) throw error;
 

@@ -1,3 +1,4 @@
+import { ScreenContainer } from "@/components/containers";
 import {
   useDeleteNotification,
   useMarkAllNotificationsRead,
@@ -20,13 +21,11 @@ import { StatusBar } from "expo-status-bar";
 import {
   ActivityIndicator,
   Alert,
-  FlatList,
   Pressable,
   StyleSheet,
   Text,
   View,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
 
 const ICONS: Record<NotificationKind, typeof Building02Icon> = {
   new_listing: Building02Icon,
@@ -79,7 +78,15 @@ export default function NotificationsScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.screen} edges={["top"]}>
+    <ScreenContainer
+      style={styles.screen}
+      edges={["top"]}
+      scrollEnabled
+      keyboardAvoiding={false}
+      refreshing={list.isRefetching}
+      onRefresh={() => void list.refetch()}
+      contentContainerStyle={styles.list}
+    >
       <Stack.Screen options={{ headerShown: false }} />
       <StatusBar style="dark" />
 
@@ -92,7 +99,9 @@ export default function NotificationsScreen() {
         >
           <HugeiconsIcon icon={ArrowLeft01Icon} size={20} color="#111" />
         </Pressable>
+
         <Text style={styles.title}>Notifications</Text>
+
         {unread > 0 ? (
           <Pressable
             onPress={() => markAll.mutate()}
@@ -116,29 +125,19 @@ export default function NotificationsScreen() {
             Could not load notifications. Tap to retry.
           </Text>
         </Pressable>
+      ) : items.length === 0 ? (
+        <View style={styles.center}>
+          <Text style={styles.emptyTitle}>{"You're all caught up"}</Text>
+          <Text style={styles.message}>
+            Follow agents and we'll tell you the moment they publish a new
+            property.
+          </Text>
+        </View>
       ) : (
-        <FlatList
-          data={items}
-          keyExtractor={(item) => item.id}
-          showsVerticalScrollIndicator={false}
-          contentContainerStyle={[
-            styles.list,
-            items.length === 0 && styles.listEmpty,
-          ]}
-          refreshing={list.isRefetching}
-          onRefresh={() => void list.refetch()}
-          ListEmptyComponent={
-            <View style={styles.center}>
-              <Text style={styles.emptyTitle}>{"You're all caught up"}</Text>
-              <Text style={styles.message}>
-                {
-                  "Follow agents and we'll tell you the moment they publish a new property."
-                }
-              </Text>
-            </View>
-          }
-          renderItem={({ item }) => (
+        <View style={styles.notificationList}>
+          {items.map((item) => (
             <Pressable
+              key={item.id}
               style={({ pressed }) => [
                 styles.row,
                 !item.readAt && styles.rowUnread,
@@ -149,11 +148,7 @@ export default function NotificationsScreen() {
               delayLongPress={350}
             >
               <View style={styles.iconCircle}>
-                <HugeiconsIcon
-                  icon={ICONS[item.kind]}
-                  size={20}
-                  color="#111"
-                />
+                <HugeiconsIcon icon={ICONS[item.kind]} size={20} color="#111" />
               </View>
 
               <View style={styles.content}>
@@ -163,18 +158,20 @@ export default function NotificationsScreen() {
                   </Text>
                   {!item.readAt && <View style={styles.dot} />}
                 </View>
+
                 {item.body ? (
                   <Text style={styles.body} numberOfLines={2}>
                     {item.body}
                   </Text>
                 ) : null}
+
                 <Text style={styles.time}>{timeAgo(item.createdAt)}</Text>
               </View>
             </Pressable>
-          )}
-        />
+          ))}
+        </View>
       )}
-    </SafeAreaView>
+    </ScreenContainer>
   );
 }
 
@@ -186,6 +183,7 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     paddingHorizontal: 14,
     paddingVertical: 10,
+    marginTop: 20,
   },
   back: {
     width: 40,
@@ -262,5 +260,8 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: "#999",
     fontFamily: "SpaceGroteskRegular",
+  },
+  notificationList: {
+    gap: 8,
   },
 });
