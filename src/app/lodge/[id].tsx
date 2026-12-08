@@ -465,7 +465,7 @@ function DetailVideo({
   const pan = useMemo(() => {
     const finish = (r: number | null) => {
       if (r !== null && player.duration > 0) {
-        player.currentTime = r * player.duration;
+        player.seekBy(r * player.duration - player.currentTime);
         setScrubRatio(r);
       }
       scrubActive.current = false;
@@ -473,6 +473,7 @@ function DetailVideo({
       onScrubbingChange(false);
     };
 
+    // eslint-disable-next-line react-hooks/refs -- refs are only read in touch handlers
     return PanResponder.create({
       onStartShouldSetPanResponder: () => true,
       onMoveShouldSetPanResponder: () => true,

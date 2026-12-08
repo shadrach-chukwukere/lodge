@@ -129,7 +129,7 @@ export default function NotificationsScreen() {
         <View style={styles.center}>
           <Text style={styles.emptyTitle}>{"You're all caught up"}</Text>
           <Text style={styles.message}>
-            Follow agents and we'll tell you the moment they publish a new
+            Follow agents and we&apos;ll tell you the moment they publish a new
             property.
           </Text>
         </View>

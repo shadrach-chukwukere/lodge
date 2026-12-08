@@ -8,6 +8,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { useFonts } from "expo-font";
 import { Stack } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
+import * as Updates from "expo-updates";
 import { useEffect } from "react";
 import { StyleSheet, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
@@ -23,6 +24,17 @@ function PushSync() {
 
     void registerPushToken(profile.id);
   }, [profile?.id, profile?.push_enabled]);
+
+  return null;
+}
+
+// Applies a downloaded update without delaying startup
+function UpdateSync() {
+  const { isUpdatePending } = Updates.useUpdates();
+
+  useEffect(() => {
+    if (isUpdatePending) Updates.reloadAsync().catch(() => {});
+  }, [isUpdatePending]);
 
   return null;
 }
@@ -79,6 +91,7 @@ export default function RootLayout() {
             <BottomSheetModalProvider>
               <RealtimeSync />
               <PushSync />
+              <UpdateSync />
               <RootNavigator />
             </BottomSheetModalProvider>
           </AuthProvider>
