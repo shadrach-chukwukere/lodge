@@ -1,0 +1,46 @@
+{
+  "project_info": {
+    "project_number": "543745215218",
+    "project_id": "supabase-516506",
+    "storage_bucket": "supabase-516506.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:543745215218:android:5995f5ebd1583e86bcde6b",
+        "android_client_info": {
+          "package_name": "com.haven.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "543745215218-jef5vq2g0u4i5st9tjphaj3mkh6t6s1q.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDxtqWwP8N8_HzZ4M7teU11GPyB8wojVOE"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "543745215218-jef5vq2g0u4i5st9tjphaj3mkh6t6s1q.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "543745215218-uiou84rr3u8pfmueuuubeu8jvkumd72l.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.haven.app"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
