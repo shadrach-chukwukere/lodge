@@ -40,20 +40,17 @@ export function usePushNotifications() {
           return;
         }
 
-        const token = await registerPushToken(profile.id, {
+        const registration = await registerPushToken(profile.id, {
           requestPermission: true,
         });
 
-        if (!token) {
-          Alert.alert(
-            "Notifications are off",
-            "Allow notifications in your device settings to hear about new properties from agents you follow.",
-            [
-              { text: "Not now", style: "cancel" },
-              { text: "Open settings", onPress: () => void Linking.openSettings() },
-            ],
-          );
-          setPermissionGranted(false);
+        if (!registration.ok) {
+          Alert.alert("Could not enable notifications", registration.reason, [
+            { text: "Not now", style: "cancel" },
+            { text: "Open settings", onPress: () => void Linking.openSettings() },
+          ]);
+          const permission = await Notifications.getPermissionsAsync();
+          setPermissionGranted(permission.granted);
           return;
         }
 

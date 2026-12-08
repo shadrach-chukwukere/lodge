@@ -64,7 +64,10 @@ Google Sign-In and remote push **do not work in Expo Go** — use a development 
 Push is sent from Postgres itself: a trigger writes a notification row per follower, then a second trigger calls the Expo Push API through `pg_net`. No custom server is needed.
 
 - Tokens are stored in `push_tokens` when a signed-in user enables notifications.
-- Upload push credentials to EAS before testing: an APNs key for iOS and an FCM V1 service account key for Android.
+- **Run `website/sql/admin_push_tokens.sql` in the Supabase SQL editor.** The admin website must read tokens through this admin-only function because `push_tokens` RLS only lets each user read their own token.
+- Upload push credentials to EAS before testing: an APNs key for iOS and an FCM V1 service account key for Android (`eas credentials`). Without them `getExpoPushTokenAsync` fails.
+- Remote push requires a physical device or an emulator with Google Play services and a **development build** — Expo Go cannot obtain push tokens on Android (SDK 53+).
+- The app requests notification permission on first launch after sign-in (users with notifications switched off are skipped). If a token was previously missed, toggle notifications off and on again in the Profile screen.
 - Tapping a notification deep-links to the property. The notification database toggle controls delivery.
 
 ## Checks

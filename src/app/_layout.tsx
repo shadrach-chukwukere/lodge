@@ -22,7 +22,11 @@ function PushSync() {
   useEffect(() => {
     if (!profile?.push_enabled) return;
 
-    void registerPushToken(profile.id);
+    void registerPushToken(profile.id, { requestPermission: true }).then(
+      (result) => {
+        if (!result.ok) console.warn("[push]", result.reason);
+      },
+    );
   }, [profile?.id, profile?.push_enabled]);
 
   return null;
