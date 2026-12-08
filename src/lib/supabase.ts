@@ -10,11 +10,14 @@ if (!supabaseUrl || !supabaseKey) {
   );
 }
 
+// True only while Expo renders routes in Node during the build
+const isServer = typeof window === "undefined";
+
 export const supabase = createClient(supabaseUrl, supabaseKey, {
   auth: {
-    storage: AsyncStorage,
-    autoRefreshToken: true,
-    persistSession: true,
+    storage: isServer ? undefined : AsyncStorage,
+    autoRefreshToken: !isServer,
+    persistSession: !isServer,
     // Native Google Sign-In uses signInWithIdToken, never a redirect URL.
     detectSessionInUrl: false,
   },
