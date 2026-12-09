@@ -1,13 +1,13 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import Constants from 'expo-constants';
-import * as Device from 'expo-device';
-import * as Notifications from 'expo-notifications';
-import { AndroidImportance } from 'expo-notifications';
-import { Platform } from 'react-native';
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import Constants from "expo-constants";
+import * as Device from "expo-device";
+import * as Notifications from "expo-notifications";
+import { AndroidImportance } from "expo-notifications";
+import { Platform } from "react-native";
 
-import { supabase } from './supabase';
+import { supabase } from "./supabase";
 
-const TOKEN_KEY = 'expo-push-token';
+const TOKEN_KEY = "expo-push-token";
 
 export type PushRegistration =
   | { ok: true; token: string }
@@ -30,28 +30,31 @@ function projectId() {
 }
 
 async function ensureAndroidChannel() {
-  if (Platform.OS !== 'android') return;
-  await Notifications.setNotificationChannelAsync('default', {
-    name: 'General notifications',
+  if (Platform.OS !== "android") return;
+  await Notifications.setNotificationChannelAsync("default", {
+    name: "General notifications",
     importance: AndroidImportance.HIGH,
+    sound: "notify",
     vibrationPattern: [0, 250, 250, 250],
-    lightColor: '#0077BE',
+    lightColor: "#0077BE",
   });
 }
 
 async function saveToken(userId: string, token: string) {
   // Keep one active token per user so stale devices are not sent to.
-  const { error: upsertError } = await supabase.from('push_tokens').upsert(
-    { user_id: userId, token, platform: Platform.OS },
-    { onConflict: 'user_id,token' },
-  );
+  const { error: upsertError } = await supabase
+    .from("push_tokens")
+    .upsert(
+      { user_id: userId, token, platform: Platform.OS },
+      { onConflict: "user_id,token" },
+    );
   if (upsertError) throw upsertError;
 
   const { error: cleanupError } = await supabase
-    .from('push_tokens')
+    .from("push_tokens")
     .delete()
-    .eq('user_id', userId)
-    .neq('token', token);
+    .eq("user_id", userId)
+    .neq("token", token);
   if (cleanupError) throw cleanupError;
 
   // Local storage is only a cache for sign-out cleanup; the DB is the source
@@ -67,11 +70,11 @@ export async function registerPushToken(
   userId: string,
   { requestPermission = false }: { requestPermission?: boolean } = {},
 ): Promise<PushRegistration> {
-  if (Platform.OS === 'web' || !Device.isDevice) {
+  if (Platform.OS === "web" || !Device.isDevice) {
     return {
       ok: false,
       reason:
-        'Push notifications need a physical device (or an emulator with Google Play services) and a development build — not Expo Go.',
+        "Push notifications need a physical device (or an emulator with Google Play services) and a development build — not Expo Go.",
     };
   }
 
@@ -93,14 +96,14 @@ export async function registerPushToken(
     return {
       ok: false,
       reason: permission.canAskAgain
-        ? 'Notification permission was not granted.'
-        : 'Notifications are blocked in device settings. Enable them there and try again.',
+        ? "Notification permission was not granted."
+        : "Notifications are blocked in device settings. Enable them there and try again.",
     };
   }
 
   const id = projectId();
   if (!id) {
-    return { ok: false, reason: 'Missing EAS project ID in the app config.' };
+    return { ok: false, reason: "Missing EAS project ID in the app config." };
   }
 
   let token: string;
@@ -118,7 +121,7 @@ export async function registerPushToken(
   }
 
   if (!token) {
-    return { ok: false, reason: 'Expo returned an empty push token.' };
+    return { ok: false, reason: "Expo returned an empty push token." };
   }
 
   try {
@@ -142,8 +145,8 @@ export async function unregisterPushToken(userId: string) {
   if (!token) return;
 
   await supabase
-    .from('push_tokens')
+    .from("push_tokens")
     .delete()
-    .eq('user_id', userId)
-    .eq('token', token);
+    .eq("user_id", userId)
+    .eq("token", token);
 }
