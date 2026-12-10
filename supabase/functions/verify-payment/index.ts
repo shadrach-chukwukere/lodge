@@ -1,18 +1,35 @@
 
 import { createClient } from "npm:@supabase/supabase-js@2";
 
-const htmlResponse = (message: string, status = 200) =>
+const appLink = (paymentStatus: "success" | "cancelled" | "failed", txRef?: string) => {
+  const scheme = Deno.env.get("HAVEN_APP_SCHEME")?.trim() || "haven";
+  const params = new URLSearchParams({ payment: paymentStatus });
+  if (txRef) params.set("tx_ref", txRef);
+  return `${scheme}://agent/subscription?${params.toString()}`;
+};
+
+const htmlResponse = (
+  message: string,
+  status = 200,
+  returnToApp?: string,
+) =>
   new Response(
     `<!DOCTYPE html>
     <html>
       <head>
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <title>FUTO Payment</title>
+        ${returnToApp ? `<meta http-equiv="refresh" content="0;url=${returnToApp}" />` : ""}
       </head>
       <body style="font-family:Arial,sans-serif;text-align:center;padding:60px 20px">
         <h2>FUTO Payment</h2>
         <p>${message}</p>
-        <p>You can close this page and return to the FUTO app.</p>
+        ${returnToApp
+          ? `<p><a href="${returnToApp}">Tap here to return to Haven</a></p>
+             <script>
+               window.location.replace(${JSON.stringify(returnToApp)});
+             </script>`
+          : "<p>You can close this page and return to the Haven app.</p>"}
       </body>
     </html>`,
     {
@@ -76,7 +93,11 @@ Deno.serve(async (req) => {
 
     // Do not process a payment that has already been confirmed.
     if (payment.status === "successful") {
-      return htmlResponse("Your payment has already been confirmed.");
+      return htmlResponse(
+        "Your payment has already been confirmed.",
+        200,
+        appLink("success", txRef),
+      );
     }
 
     if (redirectStatus === "cancelled") {
@@ -89,7 +110,11 @@ Deno.serve(async (req) => {
         .eq("tx_ref", txRef)
         .eq("status", "pending");
 
-      return htmlResponse("You cancelled the payment.");
+      return htmlResponse(
+        "You cancelled the payment.",
+        200,
+        appLink("cancelled", txRef),
+      );
     }
 
     const verificationResponse = await fetch(
@@ -151,7 +176,11 @@ Deno.serve(async (req) => {
       throw new Error("Could not update payment status.");
     }
 
-    return htmlResponse("Payment verified successfully. Thank you!");
+    return htmlResponse(
+      "Payment verified successfully. Thank you!",
+      200,
+      appLink("success", txRef),
+    );
   } catch (error) {
     console.error("Verify payment error:", error);
 

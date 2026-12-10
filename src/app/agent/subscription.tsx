@@ -1,16 +1,34 @@
+import { accentColour } from "@/constants/color";
+import { Fonts } from "@/constants/fonts";
+import {
+  fetchMyAgentEntitlement,
+  reconcileExpiredEntitlement,
+  type AgentEntitlement,
+} from "@/lib/entitlements";
 import { supabase } from "@/lib/supabase";
-import { fetchMyAgentEntitlement, reconcileExpiredEntitlement, type AgentEntitlement } from "@/lib/entitlements";
-import { router } from "expo-router";
+import {
+  ArrowLeft01Icon,
+  ArrowUpRight01Icon,
+  Building02Icon,
+  CheckmarkBadge01Icon,
+  CrownIcon,
+  HelpCircleIcon,
+  Notification01Icon,
+  UserGroupIcon,
+} from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react-native";
+import { openURL } from "expo-linking";
+import { router, Stack, useLocalSearchParams } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
 import { useCallback, useEffect, useState } from "react";
 import {
-    ActivityIndicator,
-    Pressable,
-    RefreshControl,
-    ScrollView,
-    StyleSheet,
-    Text,
-    View,
+  ActivityIndicator,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
@@ -24,6 +42,8 @@ type SubscriptionPlan = {
   features: string[];
 };
 
+const SUPPORT_EMAIL = "support@haven.app";
+
 const formatPrice = (amount: number) =>
   new Intl.NumberFormat("en-NG", {
     style: "currency",
@@ -32,12 +52,18 @@ const formatPrice = (amount: number) =>
   }).format(amount);
 
 export default function SubscriptionScreen() {
+  const params = useLocalSearchParams<{
+    payment?: string;
+    tx_ref?: string;
+  }>();
   const [plan, setPlan] = useState<SubscriptionPlan | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [paying, setPaying] = useState(false);
   const [error, setError] = useState("");
-  const [entitlement, setEntitlement] = useState<AgentEntitlement | null>(null);
+  const [entitlement, setEntitlement] =
+    useState<AgentEntitlement | null>(null);
+  const [paymentNotice, setPaymentNotice] = useState("");
 
   const fetchPlan = useCallback(async () => {
     setError("");
@@ -71,9 +97,17 @@ export default function SubscriptionScreen() {
       await fetchPlan();
       setLoading(false);
     };
-
-    load();
+    void load();
   }, [fetchPlan]);
+
+  useEffect(() => {
+    if (params.payment === "success") {
+      setPaymentNotice("Payment confirmed. Your membership is now active.");
+      void fetchPlan();
+    } else if (params.payment === "cancelled") {
+      setPaymentNotice("Payment cancelled. No membership charge was completed.");
+    }
+  }, [params.payment, fetchPlan]);
 
   const onRefresh = async () => {
     setRefreshing(true);
@@ -90,25 +124,15 @@ export default function SubscriptionScreen() {
 
       const { data, error: paymentError } = await supabase.functions.invoke(
         "create-payment",
-        {
-          body: {
-            planId: plan.id,
-          },
-        },
+        { body: { planId: plan.id } },
       );
 
       if (paymentError) throw paymentError;
-
       if (!data?.checkoutUrl || !data?.txRef) {
         throw new Error("Unable to initialize payment.");
       }
 
-      const result = await WebBrowser.openBrowserAsync(data.checkoutUrl);
-
-      if (result.type === "cancel") {
-        return;
-      }
-
+      await WebBrowser.openBrowserAsync(data.checkoutUrl);
       await fetchPlan();
     } catch (err) {
       setError(
@@ -121,11 +145,17 @@ export default function SubscriptionScreen() {
     }
   };
 
+  const isActive = entitlement?.status === "active";
+
   return (
-    <SafeAreaView style={styles.container} edges={["top", "bottom"]}>
+    <SafeAreaView style={styles.screen} edges={["top", "bottom"]}>
+      <Stack.Screen options={{ headerShown: false }} />
+
       <ScrollView
-        contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
+        contentInsetAdjustmentBehavior="automatic"
+        contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled"
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
         }
@@ -133,405 +163,629 @@ export default function SubscriptionScreen() {
         <View style={styles.header}>
           <Pressable
             onPress={() => router.back()}
-            style={styles.backButton}
-            hitSlop={12}
+            style={({ pressed }) => [
+              styles.back,
+              pressed && styles.pressed,
+            ]}
+            accessibilityLabel="Back"
+            hitSlop={8}
           >
-            <Text style={styles.backText}>‹</Text>
+            <HugeiconsIcon
+              icon={ArrowLeft01Icon}
+              size={20}
+              color="#111111"
+            />
           </Pressable>
-
-          <Text style={styles.headerTitle}>Subscription</Text>
-
+          <Text style={styles.headerTitle}>Membership</Text>
           <View style={styles.headerSpacer} />
         </View>
 
-        <View style={styles.intro}>
-          <View style={styles.label}>
-            <View style={styles.labelDot} />
-            <Text style={styles.labelText}>AGENT MEMBERSHIP</Text>
+        <View style={styles.hero}>
+          <View style={styles.heroIcon}>
+            <HugeiconsIcon icon={CrownIcon} size={24} color="#FFFFFF" />
           </View>
-
+          <Text style={styles.eyebrow}>HAVEN AGENT</Text>
           <Text style={styles.title}>Grow your reach on Haven.</Text>
-
           <Text style={styles.subtitle}>
-            Get your properties in front of students searching for their next
-            home.
+            Publish listings and connect with students looking for their next
+            place.
           </Text>
         </View>
 
+        {paymentNotice ? (
+          <View
+            style={[
+              styles.paymentNotice,
+              params.payment === "cancelled" && styles.paymentNoticeMuted,
+            ]}
+          >
+            <View style={styles.paymentNoticeIcon}>
+              <HugeiconsIcon
+                icon={
+                  params.payment === "cancelled"
+                    ? HelpCircleIcon
+                    : CheckmarkBadge01Icon
+                }
+                size={18}
+                color={
+                  params.payment === "cancelled" ? "#777777" : accentColour
+                }
+              />
+            </View>
+            <Text
+              selectable
+              style={[
+                styles.paymentNoticeText,
+                params.payment === "cancelled" &&
+                  styles.paymentNoticeTextMuted,
+              ]}
+            >
+              {paymentNotice}
+            </Text>
+          </View>
+        ) : null}
+
         {loading ? (
-          <View style={styles.loadingContainer}>
-            <ActivityIndicator size="large" color="#111111" />
-            <Text style={styles.loadingText}>Loading subscription...</Text>
+          <View style={styles.loading}>
+            <ActivityIndicator size="large" color={accentColour} />
+            <Text style={styles.loadingText}>Loading membership...</Text>
           </View>
         ) : error && !plan ? (
           <View style={styles.errorCard}>
-            <Text style={styles.errorTitle}>Something went wrong</Text>
-            <Text style={styles.errorText}>{error}</Text>
-
-            <Pressable style={styles.retryButton} onPress={onRefresh}>
+            <View style={styles.errorIcon}>
+              <HugeiconsIcon
+                icon={Building02Icon}
+                size={22}
+                color="#777777"
+              />
+            </View>
+            <Text style={styles.errorTitle}>Could not load membership</Text>
+            <Text selectable style={styles.errorText}>
+              {error}
+            </Text>
+            <Pressable
+              onPress={onRefresh}
+              style={({ pressed }) => [
+                styles.retry,
+                pressed && styles.pressed,
+              ]}
+            >
               <Text style={styles.retryText}>Try again</Text>
             </Pressable>
           </View>
         ) : plan ? (
           <View style={styles.planCard}>
-            <View style={styles.planTop}>
-              <View style={styles.planInfo}>
+            {isActive ? (
+              <View style={styles.activeCard}>
+                <View style={styles.activeIcon}>
+                  <HugeiconsIcon
+                    icon={CheckmarkBadge01Icon}
+                    size={20}
+                    color={accentColour}
+                  />
+                </View>
+                <View style={styles.activeCopy}>
+                  <Text style={styles.activeTitle}>Membership active</Text>
+                  {entitlement?.expires_at ? (
+                    <Text style={styles.activeText}>
+                      Valid until{" "}
+                      {new Date(entitlement.expires_at).toLocaleDateString()}
+                    </Text>
+                  ) : null}
+                </View>
+              </View>
+            ) : null}
+
+            <View style={styles.planHeader}>
+              <View style={styles.planCopy}>
                 <Text style={styles.planName}>{plan.name}</Text>
                 <Text style={styles.planDescription}>
-                  {plan.description || "Your membership plan for Haven agents."}
+                  {plan.description ||
+                    "One membership for serious Haven agents."}
                 </Text>
               </View>
-
-              <View style={styles.planBadge}>
-                <Text style={styles.planBadgeText}>
-                  {entitlement?.status === "active" ? "ACTIVE" : "AVAILABLE"}
+              <View style={[styles.status, isActive && styles.statusActive]}>
+                <View
+                  style={[
+                    styles.statusDot,
+                    isActive && styles.statusDotActive,
+                  ]}
+                />
+                <Text
+                  style={[
+                    styles.statusText,
+                    isActive && styles.statusTextActive,
+                  ]}
+                >
+                  {isActive ? "Active" : "Available"}
                 </Text>
               </View>
             </View>
 
-            <View style={styles.priceContainer}>
+            <View style={styles.priceRow}>
               <Text style={styles.price}>{formatPrice(plan.price_ngn)}</Text>
-              <Text style={styles.priceCaption}>
-                {plan.billing_period
-                  ? `per ${plan.billing_period}`
-                  : "Current subscription price"}
+              <Text style={styles.pricePeriod}>
+                {plan.billing_period ? ` / ${plan.billing_period}` : ""}
               </Text>
-              {entitlement?.status === "active" && entitlement.expires_at ? (
-                <Text style={styles.entitlementText}>
-                  Active until{" "}
-                  {new Date(entitlement.expires_at).toLocaleDateString()}
-                </Text>
-              ) : null}
             </View>
 
-            <View style={styles.separator} />
+            <View style={styles.divider} />
 
             <Text style={styles.featuresTitle}>What&apos;s included</Text>
 
             <View style={styles.features}>
-              {plan.features.map((feature, index) => (
+              {(plan.features.length > 0
+                ? plan.features
+                : [
+                    "Publish your property listings",
+                    "Reach students searching near campus",
+                    "Manage listings from your profile",
+                  ]
+              ).map((feature, index) => (
                 <View key={`${index}-${feature}`} style={styles.featureRow}>
-                  <View style={styles.checkCircle}>
-                    <Text style={styles.check}>✓</Text>
+                  <View style={styles.featureIcon}>
+                    {index === 0 ? (
+                      <HugeiconsIcon
+                        icon={Building02Icon}
+                        size={18}
+                        color={accentColour}
+                      />
+                    ) : index === 1 ? (
+                      <HugeiconsIcon
+                        icon={UserGroupIcon}
+                        size={18}
+                        color={accentColour}
+                      />
+                    ) : (
+                      <HugeiconsIcon
+                        icon={Notification01Icon}
+                        size={18}
+                        color={accentColour}
+                      />
+                    )}
                   </View>
-
                   <Text style={styles.featureText}>{feature}</Text>
                 </View>
               ))}
             </View>
 
             <Pressable
-              style={({ pressed }) => [
-                styles.subscribeButton,
-                pressed && styles.buttonPressed,
-                paying && styles.buttonDisabled,
-              ]}
               onPress={handleSubscribe}
               disabled={paying}
+              style={({ pressed }) => [
+                styles.primary,
+                pressed && styles.pressed,
+                paying && styles.disabled,
+              ]}
             >
               {paying ? (
-                <ActivityIndicator color="#FFFFFF" />
+                <ActivityIndicator size="small" color="#FFFFFF" />
               ) : (
                 <>
-                  <Text style={styles.subscribeText}>
-                    {entitlement?.status === "active"
-                      ? "Renew membership"
-                      : "Continue to payment"}
+                  <Text style={styles.primaryText}>
+                    {isActive ? "Renew membership" : "Continue to payment"}
                   </Text>
-                  <Text style={styles.buttonArrow}>→</Text>
+                  <View style={styles.primaryIcon}>
+                    <HugeiconsIcon
+                      icon={ArrowUpRight01Icon}
+                      size={18}
+                      color="#FFFFFF"
+                    />
+                  </View>
                 </>
               )}
             </Pressable>
 
             <Text style={styles.secureText}>
-              Payments are securely processed by Flutterwave.
+              Secure payment processed by Flutterwave
             </Text>
 
-            {error ? <Text style={styles.paymentError}>{error}</Text> : null}
+            {error ? (
+              <Text selectable style={styles.paymentError}>
+                {error}
+              </Text>
+            ) : null}
           </View>
         ) : null}
 
-        <View style={styles.footer}>
-          <Text style={styles.footerTitle}>Need help?</Text>
-          <Text style={styles.footerText}>
-            Contact the Haven team if you have questions about your
-            subscription.
-          </Text>
-        </View>
+        <Pressable
+          onPress={() => openURL(`mailto:${SUPPORT_EMAIL}`)}
+          style={({ pressed }) => [
+            styles.helpCard,
+            pressed && styles.pressed,
+          ]}
+        >
+          <View style={styles.helpIcon}>
+            <HugeiconsIcon
+              icon={HelpCircleIcon}
+              size={20}
+              color="#777777"
+            />
+          </View>
+          <View style={styles.helpCopy}>
+            <Text style={styles.helpTitle}>Need help?</Text>
+            <Text style={styles.helpText}>{SUPPORT_EMAIL}</Text>
+          </View>
+          <HugeiconsIcon
+            icon={ArrowUpRight01Icon}
+            size={17}
+            color="#999999"
+          />
+        </Pressable>
       </ScrollView>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
+  screen: {
     flex: 1,
     backgroundColor: "#FFFFFF",
   },
   content: {
-    paddingHorizontal: 22,
-    paddingBottom: 36,
+    maxWidth: 640,
+    width: "100%",
+    alignSelf: "center",
+    paddingHorizontal: 16,
+    paddingBottom: 40,
   },
   header: {
-    height: 54,
+    height: 62,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
   },
-  backButton: {
+  back: {
     width: 40,
     height: 40,
+    borderRadius: 20,
+    alignItems: "center",
     justifyContent: "center",
-  },
-  backText: {
-    fontFamily: "SpaceGrotesk-Medium",
-    fontSize: 36,
-    color: "#111111",
-    lineHeight: 40,
+    backgroundColor: "#F2F2F2",
   },
   headerTitle: {
-    fontFamily: "SpaceGrotesk-SemiBold",
-    fontSize: 17,
+    fontSize: 18,
     color: "#111111",
+    fontFamily: Fonts.bold,
   },
   headerSpacer: {
     width: 40,
   },
-  intro: {
-    marginTop: 35,
-    marginBottom: 28,
-  },
-  label: {
-    flexDirection: "row",
+  hero: {
     alignItems: "center",
-    alignSelf: "flex-start",
-    gap: 8,
-    marginBottom: 17,
+    gap: 7,
+    paddingHorizontal: 12,
+    paddingTop: 24,
+    paddingBottom: 22,
   },
-  labelDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: "#00A652",
+  heroIcon: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: accentColour,
   },
-  labelText: {
-    fontFamily: "SpaceGrotesk-SemiBold",
-    fontSize: 11,
-    letterSpacing: 1,
-    color: "#666666",
+  eyebrow: {
+    marginTop: 5,
+    fontSize: 10,
+    lineHeight: 14,
+    letterSpacing: 1.2,
+    color: accentColour,
+    fontFamily: Fonts.bold,
   },
   title: {
-    fontFamily: "SpaceGrotesk-Bold",
-    fontSize: 32,
-    lineHeight: 39,
-    letterSpacing: -1.2,
+    maxWidth: 360,
+    textAlign: "center",
+    fontSize: 28,
+    lineHeight: 34,
+    letterSpacing: -0.5,
     color: "#111111",
+    fontFamily: Fonts.bold,
   },
   subtitle: {
-    fontFamily: "SpaceGrotesk-Regular",
-    fontSize: 15,
-    lineHeight: 23,
-    color: "#777777",
-    marginTop: 12,
-    maxWidth: 310,
-  },
-  loadingContainer: {
-    minHeight: 280,
-    justifyContent: "center",
-    alignItems: "center",
-    gap: 14,
-  },
-  loadingText: {
-    fontFamily: "SpaceGrotesk-Medium",
+    maxWidth: 360,
+    textAlign: "center",
     fontSize: 14,
+    lineHeight: 21,
     color: "#777777",
+    fontFamily: Fonts.regular,
   },
-  planCard: {
-    borderWidth: 1,
-    borderColor: "#E9E9E9",
-    borderRadius: 22,
-    padding: 21,
+  paymentNotice: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    marginBottom: 12,
+    padding: 12,
+    borderRadius: 14,
+    backgroundColor: "#EAF4FA",
+  },
+  paymentNoticeMuted: {
+    backgroundColor: "#F2F2F2",
+  },
+  paymentNoticeIcon: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: "center",
+    justifyContent: "center",
     backgroundColor: "#FFFFFF",
   },
-  planTop: {
+  paymentNoticeText: {
+    flex: 1,
+    fontSize: 12,
+    lineHeight: 18,
+    color: "#445B69",
+    fontFamily: Fonts.medium,
+  },
+  paymentNoticeTextMuted: {
+    color: "#666666",
+  },
+  loading: {
+    minHeight: 260,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 12,
+  },
+  loadingText: {
+    fontSize: 13,
+    color: "#777777",
+    fontFamily: Fonts.medium,
+  },
+  errorCard: {
+    alignItems: "center",
+    gap: 8,
+    paddingHorizontal: 20,
+    paddingVertical: 28,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: "#EEEEEE",
+  },
+  errorIcon: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "#F2F2F2",
+  },
+  errorTitle: {
+    fontSize: 17,
+    color: "#111111",
+    fontFamily: Fonts.bold,
+  },
+  errorText: {
+    textAlign: "center",
+    fontSize: 13,
+    lineHeight: 19,
+    color: "#777777",
+    fontFamily: Fonts.regular,
+  },
+  retry: {
+    marginTop: 6,
+    height: 44,
+    paddingHorizontal: 18,
+    borderRadius: 22,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "#111111",
+  },
+  retryText: {
+    fontSize: 13,
+    color: "#FFFFFF",
+    fontFamily: Fonts.bold,
+  },
+  planCard: {
+    gap: 16,
+    padding: 16,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: "#EEEEEE",
+    backgroundColor: "#FFFFFF",
+  },
+  activeCard: {
     flexDirection: "row",
-    justifyContent: "space-between",
+    alignItems: "center",
+    gap: 10,
+    padding: 12,
+    borderRadius: 14,
+    backgroundColor: "#EAF4FA",
+  },
+  activeIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "#FFFFFF",
+  },
+  activeCopy: {
+    flex: 1,
+    gap: 2,
+  },
+  activeTitle: {
+    fontSize: 13,
+    color: "#111111",
+    fontFamily: Fonts.bold,
+  },
+  activeText: {
+    fontSize: 12,
+    color: "#666666",
+    fontFamily: Fonts.regular,
+  },
+  planHeader: {
+    flexDirection: "row",
     alignItems: "flex-start",
     gap: 12,
   },
-  planInfo: {
+  planCopy: {
     flex: 1,
+    gap: 4,
   },
   planName: {
-    fontFamily: "SpaceGrotesk-Bold",
-    fontSize: 21,
+    fontSize: 20,
     color: "#111111",
+    fontFamily: Fonts.bold,
   },
   planDescription: {
-    fontFamily: "SpaceGrotesk-Regular",
-    fontSize: 13,
-    lineHeight: 20,
+    fontSize: 12,
+    lineHeight: 18,
     color: "#777777",
-    marginTop: 7,
+    fontFamily: Fonts.regular,
   },
-  planBadge: {
-    backgroundColor: "#EAF8F0",
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 20,
-  },
-  planBadgeText: {
-    fontFamily: "SpaceGrotesk-SemiBold",
-    fontSize: 9,
-    letterSpacing: 0.5,
-    color: "#008A45",
-  },
-  priceContainer: {
-    marginTop: 28,
-    marginBottom: 25,
-  },
-  price: {
-    fontFamily: "SpaceGrotesk-Bold",
-    fontSize: 43,
-    letterSpacing: -1.5,
-    color: "#111111",
-  },
-  priceCaption: {
-    fontFamily: "SpaceGrotesk-Regular",
-    fontSize: 12,
-    color: "#888888",
-    marginTop: 3,
-  },
-  entitlementText: {
-    fontFamily: "SpaceGrotesk-Medium",
-    fontSize: 12,
-    color: "#008A45",
-    marginTop: 6,
-  },
-  separator: {
-    height: 1,
-    backgroundColor: "#EEEEEE",
-    marginBottom: 22,
-  },
-  featuresTitle: {
-    fontFamily: "SpaceGrotesk-SemiBold",
-    fontSize: 14,
-    color: "#111111",
-    marginBottom: 17,
-  },
-  features: {
-    gap: 15,
-  },
-  featureRow: {
+  status: {
+    height: 28,
     flexDirection: "row",
     alignItems: "center",
-    gap: 11,
+    gap: 6,
+    paddingHorizontal: 9,
+    borderRadius: 14,
+    backgroundColor: "#F2F2F2",
   },
-  checkCircle: {
-    width: 21,
-    height: 21,
-    borderRadius: 11,
-    backgroundColor: "#EAF8F0",
+  statusActive: {
+    backgroundColor: "#EAF4FA",
+  },
+  statusDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+    backgroundColor: "#999999",
+  },
+  statusDotActive: {
+    backgroundColor: accentColour,
+  },
+  statusText: {
+    fontSize: 10,
+    color: "#777777",
+    fontFamily: Fonts.semiBold,
+  },
+  statusTextActive: {
+    color: accentColour,
+  },
+  priceRow: {
+    flexDirection: "row",
+    alignItems: "baseline",
+  },
+  price: {
+    fontSize: 38,
+    lineHeight: 44,
+    letterSpacing: -1,
+    color: "#111111",
+    fontFamily: Fonts.bold,
+  },
+  pricePeriod: {
+    fontSize: 12,
+    color: "#888888",
+    fontFamily: Fonts.regular,
+  },
+  divider: {
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: "#EEEEEE",
+  },
+  featuresTitle: {
+    fontSize: 14,
+    color: "#111111",
+    fontFamily: Fonts.semiBold,
+  },
+  features: {
+    gap: 10,
+  },
+  featureRow: {
+    minHeight: 48,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingHorizontal: 10,
+    borderRadius: 14,
+    backgroundColor: "#F7F9FA",
+  },
+  featureIcon: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
     alignItems: "center",
     justifyContent: "center",
-  },
-  check: {
-    fontFamily: "SpaceGrotesk-Bold",
-    fontSize: 12,
-    color: "#008A45",
+    backgroundColor: "#EAF4FA",
   },
   featureText: {
     flex: 1,
-    fontFamily: "SpaceGrotesk-Medium",
     fontSize: 13,
-    color: "#444444",
+    color: "#333333",
+    fontFamily: Fonts.medium,
   },
-  subscribeButton: {
-    height: 55,
-    backgroundColor: "#111111",
-    borderRadius: 13,
-    marginTop: 30,
-    paddingHorizontal: 18,
+  primary: {
+    height: 54,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
+    paddingLeft: 20,
+    paddingRight: 8,
+    borderRadius: 27,
+    backgroundColor: accentColour,
   },
-  buttonPressed: {
-    opacity: 0.8,
-  },
-  buttonDisabled: {
-    opacity: 0.6,
-  },
-  subscribeText: {
-    fontFamily: "SpaceGrotesk-SemiBold",
-    fontSize: 14,
+  primaryText: {
+    fontSize: 15,
     color: "#FFFFFF",
+    fontFamily: Fonts.bold,
   },
-  buttonArrow: {
-    fontFamily: "SpaceGrotesk-Medium",
-    fontSize: 22,
-    color: "#FFFFFF",
+  primaryIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "rgba(255,255,255,0.18)",
   },
   secureText: {
-    fontFamily: "SpaceGrotesk-Regular",
+    textAlign: "center",
     fontSize: 11,
     color: "#999999",
-    textAlign: "center",
-    marginTop: 15,
-  },
-  errorCard: {
-    borderWidth: 1,
-    borderColor: "#EEEEEE",
-    borderRadius: 18,
-    padding: 22,
-    marginTop: 10,
-  },
-  errorTitle: {
-    fontFamily: "SpaceGrotesk-SemiBold",
-    fontSize: 17,
-    color: "#111111",
-  },
-  errorText: {
-    fontFamily: "SpaceGrotesk-Regular",
-    fontSize: 13,
-    lineHeight: 20,
-    color: "#777777",
-    marginTop: 7,
-  },
-  retryButton: {
-    alignSelf: "flex-start",
-    marginTop: 17,
-    paddingVertical: 9,
-    paddingHorizontal: 16,
-    backgroundColor: "#111111",
-    borderRadius: 9,
-  },
-  retryText: {
-    fontFamily: "SpaceGrotesk-SemiBold",
-    fontSize: 12,
-    color: "#FFFFFF",
-  },
-  footer: {
-    marginTop: 32,
-    paddingHorizontal: 3,
-  },
-  footerTitle: {
-    fontFamily: "SpaceGrotesk-SemiBold",
-    fontSize: 14,
-    color: "#333333",
-  },
-  footerText: {
-    fontFamily: "SpaceGrotesk-Regular",
-    fontSize: 12,
-    lineHeight: 19,
-    color: "#888888",
-    marginTop: 6,
+    fontFamily: Fonts.regular,
   },
   paymentError: {
-    fontFamily: "SpaceGrotesk-Medium",
-    fontSize: 12,
-    color: "#D14343",
     textAlign: "center",
+    fontSize: 12,
+    lineHeight: 18,
+    color: "#D14343",
+    fontFamily: Fonts.medium,
+  },
+  helpCard: {
+    minHeight: 64,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
     marginTop: 12,
+    paddingHorizontal: 12,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: "#EEEEEE",
+  },
+  helpIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "#F2F2F2",
+  },
+  helpCopy: {
+    flex: 1,
+    gap: 2,
+  },
+  helpTitle: {
+    fontSize: 13,
+    color: "#222222",
+    fontFamily: Fonts.semiBold,
+  },
+  helpText: {
+    fontSize: 12,
+    color: "#888888",
+    fontFamily: Fonts.regular,
+  },
+  pressed: {
+    opacity: 0.72,
+  },
+  disabled: {
+    opacity: 0.55,
   },
 });
