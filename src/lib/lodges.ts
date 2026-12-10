@@ -109,7 +109,7 @@ export function mapLodge(row: LodgeRow): Lodge {
 }
 
 /** Strips filler words and punctuation before sending a websearch query. */
-function searchTerm(query?: string) {
+export function searchTerm(query?: string) {
   if (!query) return "";
 
   const stopWords = new Set([

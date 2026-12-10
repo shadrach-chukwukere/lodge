@@ -81,6 +81,7 @@ function ReadyNavigator() {
         <Stack.Screen name="notification" />
         <Stack.Screen name="search/results" />
         <Stack.Screen name="properties" />
+        <Stack.Screen name="agent/subscription" />
       </Stack.Protected>
     </Stack>
   );

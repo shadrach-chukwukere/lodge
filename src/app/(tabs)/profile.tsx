@@ -15,6 +15,7 @@ import {
   ArrowUpRight01Icon,
   Building02Icon,
   CheckmarkBadge01Icon,
+  CrownIcon,
   HelpCircleIcon,
   Logout01Icon,
   Notification01Icon,
@@ -172,16 +173,27 @@ export default function ProfileScreen() {
 
       <View style={styles.section}>
         <View style={styles.card}>
-          <ActionRow
-            icon={Building02Icon}
-            label="Properties"
-            hint={
-              isAgent
-                ? "Manage your listings"
-                : "Become an agent and start listing"
-            }
-            onPress={() => router.push("/properties" as never)}
-          />
+          {isAgent ? (
+            <>
+              <ActionRow
+                icon={Building02Icon}
+                label="Properties"
+                hint={
+                  isAgent
+                    ? "Manage your listings"
+                    : "Become an agent and start listing"
+                }
+                onPress={() => router.push("/properties" as never)}
+              />
+              <Divider />
+              <ActionRow
+                icon={CrownIcon}
+                label="Agent membership"
+                hint="View plan and subscription status"
+                onPress={() => router.push("/agent/subscription" as never)}
+              />
+            </>
+          ) : null}
 
           <Divider />
           <View style={styles.preferenceRow}>

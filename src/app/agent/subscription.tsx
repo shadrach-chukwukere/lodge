@@ -1,4 +1,5 @@
 import { supabase } from "@/lib/supabase";
+import { fetchMyAgentEntitlement, reconcileExpiredEntitlement, type AgentEntitlement } from "@/lib/entitlements";
 import { router } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
 import { useCallback, useEffect, useState } from "react";
@@ -36,9 +37,11 @@ export default function SubscriptionScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [paying, setPaying] = useState(false);
   const [error, setError] = useState("");
+  const [entitlement, setEntitlement] = useState<AgentEntitlement | null>(null);
 
   const fetchPlan = useCallback(async () => {
     setError("");
+    await reconcileExpiredEntitlement().catch(() => {});
 
     const { data, error: fetchError } = await supabase
       .from("subscription_plans")
@@ -56,6 +59,11 @@ export default function SubscriptionScreen() {
     }
 
     setPlan(data as SubscriptionPlan);
+    try {
+      setEntitlement(await fetchMyAgentEntitlement());
+    } catch {
+      setEntitlement(null);
+    }
   }, []);
 
   useEffect(() => {
@@ -100,6 +108,8 @@ export default function SubscriptionScreen() {
       if (result.type === "cancel") {
         return;
       }
+
+      await fetchPlan();
     } catch (err) {
       setError(
         err instanceof Error
@@ -173,7 +183,9 @@ export default function SubscriptionScreen() {
               </View>
 
               <View style={styles.planBadge}>
-                <Text style={styles.planBadgeText}>AVAILABLE</Text>
+                <Text style={styles.planBadgeText}>
+                  {entitlement?.status === "active" ? "ACTIVE" : "AVAILABLE"}
+                </Text>
               </View>
             </View>
 
@@ -184,11 +196,17 @@ export default function SubscriptionScreen() {
                   ? `per ${plan.billing_period}`
                   : "Current subscription price"}
               </Text>
+              {entitlement?.status === "active" && entitlement.expires_at ? (
+                <Text style={styles.entitlementText}>
+                  Active until{" "}
+                  {new Date(entitlement.expires_at).toLocaleDateString()}
+                </Text>
+              ) : null}
             </View>
 
             <View style={styles.separator} />
 
-            <Text style={styles.featuresTitle}>What's included</Text>
+            <Text style={styles.featuresTitle}>What&apos;s included</Text>
 
             <View style={styles.features}>
               {plan.features.map((feature, index) => (
@@ -215,7 +233,11 @@ export default function SubscriptionScreen() {
                 <ActivityIndicator color="#FFFFFF" />
               ) : (
                 <>
-                  <Text style={styles.subscribeText}>Continue to payment</Text>
+                  <Text style={styles.subscribeText}>
+                    {entitlement?.status === "active"
+                      ? "Renew membership"
+                      : "Continue to payment"}
+                  </Text>
                   <Text style={styles.buttonArrow}>→</Text>
                 </>
               )}
@@ -379,6 +401,12 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: "#888888",
     marginTop: 3,
+  },
+  entitlementText: {
+    fontFamily: "SpaceGrotesk-Medium",
+    fontSize: 12,
+    color: "#008A45",
+    marginTop: 6,
   },
   separator: {
     height: 1,
