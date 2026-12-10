@@ -40,7 +40,17 @@
     },
     "plugins": [
       "expo-status-bar",
-      ["expo-build-properties"],
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "enableMinifyInReleaseBuilds": true,
+            "enableShrinkResourcesInReleaseBuilds": true,
+            "enableBundleCompression": true,
+            "enablePngCrunchInReleaseBuilds": true
+          }
+        }
+      ],
       "expo-web-browser",
       [
         "expo-image-picker",
@@ -70,8 +80,8 @@
         {
           "icon": "./assets/images/android-icon-monochrome.png",
           "color": "#0077BE",
-          "sounds": ["./assets/notify.mp3"],
-          "defaultChannel": "default"
+          "sounds": ["./assets/notify.wav"],
+          "defaultChannel": "haven_notifications_v2"
         }
       ],
       "expo-video"

@@ -31,10 +31,10 @@ function projectId() {
 
 async function ensureAndroidChannel() {
   if (Platform.OS !== "android") return;
-  await Notifications.setNotificationChannelAsync("default", {
+  await Notifications.setNotificationChannelAsync("haven_notifications_v2", {
     name: "General notifications",
     importance: AndroidImportance.HIGH,
-    sound: "notify",
+    sound: "notify.wav",
     vibrationPattern: [0, 250, 250, 250],
     lightColor: "#0077BE",
   });
