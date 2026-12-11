@@ -17,7 +17,7 @@ import {
   UserGroupIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react-native";
-import { openURL } from "expo-linking";
+import * as Linking from "expo-linking";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
 import { useCallback, useEffect, useState } from "react";
@@ -61,9 +61,7 @@ export default function SubscriptionScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [paying, setPaying] = useState(false);
   const [error, setError] = useState("");
-  const [entitlement, setEntitlement] =
-    useState<AgentEntitlement | null>(null);
-  const [paymentNotice, setPaymentNotice] = useState("");
+  const [entitlement, setEntitlement] = useState<AgentEntitlement | null>(null);
 
   const fetchPlan = useCallback(async () => {
     setError("");
@@ -101,12 +99,10 @@ export default function SubscriptionScreen() {
   }, [fetchPlan]);
 
   useEffect(() => {
-    if (params.payment === "success") {
-      setPaymentNotice("Payment confirmed. Your membership is now active.");
-      void fetchPlan();
-    } else if (params.payment === "cancelled") {
-      setPaymentNotice("Payment cancelled. No membership charge was completed.");
-    }
+    if (params.payment !== "success") return;
+
+    const timer = setTimeout(() => void fetchPlan(), 0);
+    return () => clearTimeout(timer);
   }, [params.payment, fetchPlan]);
 
   const onRefresh = async () => {
@@ -132,7 +128,32 @@ export default function SubscriptionScreen() {
         throw new Error("Unable to initialize payment.");
       }
 
-      await WebBrowser.openBrowserAsync(data.checkoutUrl);
+      const returnUrl = Linking.createURL("agent/subscription");
+      console.log(returnUrl);
+      const browserResult = await WebBrowser.openAuthSessionAsync(
+        data.checkoutUrl,
+        returnUrl,
+      );
+
+      if (browserResult.type === "success") {
+        const { queryParams } = Linking.parse(browserResult.url);
+        const payment = queryParams?.payment;
+        const txRef = queryParams?.tx_ref;
+        if (
+          payment === "success" ||
+          payment === "cancelled" ||
+          payment === "failed"
+        ) {
+          router.replace({
+            pathname: "/agent/subscription",
+            params: {
+              payment,
+              ...(typeof txRef === "string" ? { tx_ref: txRef } : {}),
+            },
+          });
+        }
+      }
+
       await fetchPlan();
     } catch (err) {
       setError(
@@ -146,6 +167,14 @@ export default function SubscriptionScreen() {
   };
 
   const isActive = entitlement?.status === "active";
+  const paymentNotice =
+    params.payment === "success"
+      ? "Payment confirmed. Your membership is now active."
+      : params.payment === "cancelled"
+        ? "Payment cancelled. No membership charge was completed."
+        : params.payment === "failed"
+          ? "We could not confirm the payment. Refresh the page to check your membership."
+          : "";
 
   return (
     <SafeAreaView style={styles.screen} edges={["top", "bottom"]}>
@@ -163,18 +192,11 @@ export default function SubscriptionScreen() {
         <View style={styles.header}>
           <Pressable
             onPress={() => router.back()}
-            style={({ pressed }) => [
-              styles.back,
-              pressed && styles.pressed,
-            ]}
+            style={({ pressed }) => [styles.back, pressed && styles.pressed]}
             accessibilityLabel="Back"
             hitSlop={8}
           >
-            <HugeiconsIcon
-              icon={ArrowLeft01Icon}
-              size={20}
-              color="#111111"
-            />
+            <HugeiconsIcon icon={ArrowLeft01Icon} size={20} color="#111111" />
           </Pressable>
           <Text style={styles.headerTitle}>Membership</Text>
           <View style={styles.headerSpacer} />
@@ -216,8 +238,7 @@ export default function SubscriptionScreen() {
               selectable
               style={[
                 styles.paymentNoticeText,
-                params.payment === "cancelled" &&
-                  styles.paymentNoticeTextMuted,
+                params.payment === "cancelled" && styles.paymentNoticeTextMuted,
               ]}
             >
               {paymentNotice}
@@ -233,11 +254,7 @@ export default function SubscriptionScreen() {
         ) : error && !plan ? (
           <View style={styles.errorCard}>
             <View style={styles.errorIcon}>
-              <HugeiconsIcon
-                icon={Building02Icon}
-                size={22}
-                color="#777777"
-              />
+              <HugeiconsIcon icon={Building02Icon} size={22} color="#777777" />
             </View>
             <Text style={styles.errorTitle}>Could not load membership</Text>
             <Text selectable style={styles.errorText}>
@@ -245,10 +262,7 @@ export default function SubscriptionScreen() {
             </Text>
             <Pressable
               onPress={onRefresh}
-              style={({ pressed }) => [
-                styles.retry,
-                pressed && styles.pressed,
-              ]}
+              style={({ pressed }) => [styles.retry, pressed && styles.pressed]}
             >
               <Text style={styles.retryText}>Try again</Text>
             </Pressable>
@@ -286,10 +300,7 @@ export default function SubscriptionScreen() {
               </View>
               <View style={[styles.status, isActive && styles.statusActive]}>
                 <View
-                  style={[
-                    styles.statusDot,
-                    isActive && styles.statusDotActive,
-                  ]}
+                  style={[styles.statusDot, isActive && styles.statusDotActive]}
                 />
                 <Text
                   style={[
@@ -389,28 +400,17 @@ export default function SubscriptionScreen() {
         ) : null}
 
         <Pressable
-          onPress={() => openURL(`mailto:${SUPPORT_EMAIL}`)}
-          style={({ pressed }) => [
-            styles.helpCard,
-            pressed && styles.pressed,
-          ]}
+          onPress={() => Linking.openURL(`mailto:${SUPPORT_EMAIL}`)}
+          style={({ pressed }) => [styles.helpCard, pressed && styles.pressed]}
         >
           <View style={styles.helpIcon}>
-            <HugeiconsIcon
-              icon={HelpCircleIcon}
-              size={20}
-              color="#777777"
-            />
+            <HugeiconsIcon icon={HelpCircleIcon} size={20} color="#777777" />
           </View>
           <View style={styles.helpCopy}>
             <Text style={styles.helpTitle}>Need help?</Text>
             <Text style={styles.helpText}>{SUPPORT_EMAIL}</Text>
           </View>
-          <HugeiconsIcon
-            icon={ArrowUpRight01Icon}
-            size={17}
-            color="#999999"
-          />
+          <HugeiconsIcon icon={ArrowUpRight01Icon} size={17} color="#999999" />
         </Pressable>
       </ScrollView>
     </SafeAreaView>

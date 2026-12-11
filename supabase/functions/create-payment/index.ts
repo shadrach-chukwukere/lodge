@@ -49,19 +49,22 @@ Deno.serve(async (req) => {
   try {
     const supabaseUrl = Deno.env.get("SUPABASE_URL");
     const flutterwaveSecret = Deno.env.get("FLW_SECRET_KEY");
-    const redirectUrl = Deno.env.get("FLW_REDIRECT_URL");
     const publishableKey = getPublishableKey();
     const serviceRoleKey = getSecretKey();
 
     if (
       !supabaseUrl ||
       !flutterwaveSecret ||
-      !redirectUrl ||
       !publishableKey ||
       !serviceRoleKey
     ) {
       throw new Error("Payment service is not configured.");
     }
+
+    const redirectUrl = new URL(
+      "/functions/v1/verify-payment",
+      supabaseUrl,
+    ).toString();
 
     const authorization = req.headers.get("Authorization");
 

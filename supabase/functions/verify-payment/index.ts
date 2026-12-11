@@ -2,41 +2,22 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 const appLink = (paymentStatus: "success" | "cancelled" | "failed", txRef?: string) => {
-  const scheme = Deno.env.get("HAVEN_APP_SCHEME")?.trim() || "haven";
   const params = new URLSearchParams({ payment: paymentStatus });
   if (txRef) params.set("tx_ref", txRef);
-  return `${scheme}://agent/subscription?${params.toString()}`;
+  return `haven://agent/subscription?${params.toString()}`;
 };
 
-const htmlResponse = (
-  message: string,
-  status = 200,
-  returnToApp?: string,
+const redirectToApp = (
+  paymentStatus: "success" | "cancelled" | "failed",
+  txRef?: string,
 ) =>
-  new Response(
-    `<!DOCTYPE html>
-    <html>
-      <head>
-        <meta name="viewport" content="width=device-width, initial-scale=1" />
-        <title>FUTO Payment</title>
-        ${returnToApp ? `<meta http-equiv="refresh" content="0;url=${returnToApp}" />` : ""}
-      </head>
-      <body style="font-family:Arial,sans-serif;text-align:center;padding:60px 20px">
-        <h2>FUTO Payment</h2>
-        <p>${message}</p>
-        ${returnToApp
-          ? `<p><a href="${returnToApp}">Tap here to return to Haven</a></p>
-             <script>
-               window.location.replace(${JSON.stringify(returnToApp)});
-             </script>`
-          : "<p>You can close this page and return to the Haven app.</p>"}
-      </body>
-    </html>`,
-    {
-      status,
-      headers: { "Content-Type": "text/html; charset=utf-8" },
-    }
-  );
+  new Response(null, {
+    status: 302,
+    headers: {
+      Location: appLink(paymentStatus, txRef),
+      "Cache-Control": "no-store",
+    },
+  });
 
 const getSecretKey = () => {
   const keys = Deno.env.get("SUPABASE_SECRET_KEYS");
@@ -48,7 +29,7 @@ const getSecretKey = () => {
 
 Deno.serve(async (req) => {
   if (req.method !== "GET") {
-    return htmlResponse("Invalid request.", 405);
+    return redirectToApp("failed");
   }
 
   try {
@@ -66,7 +47,7 @@ Deno.serve(async (req) => {
     const redirectStatus = url.searchParams.get("status");
 
     if (!txRef || !/^FUTO_[0-9a-f-]{36}$/i.test(txRef)) {
-      return htmlResponse("Invalid payment reference.", 400);
+      return redirectToApp("failed");
     }
 
     const supabaseAdmin = createClient(
@@ -88,16 +69,12 @@ Deno.serve(async (req) => {
         .single();
 
     if (paymentError || !payment) {
-      return htmlResponse("Payment record not found.", 404);
+      return redirectToApp("failed", txRef);
     }
 
     // Do not process a payment that has already been confirmed.
     if (payment.status === "successful") {
-      return htmlResponse(
-        "Your payment has already been confirmed.",
-        200,
-        appLink("success", txRef),
-      );
+      return redirectToApp("success", txRef);
     }
 
     if (redirectStatus === "cancelled") {
@@ -110,11 +87,7 @@ Deno.serve(async (req) => {
         .eq("tx_ref", txRef)
         .eq("status", "pending");
 
-      return htmlResponse(
-        "You cancelled the payment.",
-        200,
-        appLink("cancelled", txRef),
-      );
+      return redirectToApp("cancelled", txRef);
     }
 
     const verificationResponse = await fetch(
@@ -132,9 +105,7 @@ Deno.serve(async (req) => {
 
     if (!verificationResponse.ok || verification.status !== "success") {
       console.error("Flutterwave verification failed:", verification);
-      return htmlResponse(
-        "We could not verify your payment. Please contact support."
-      );
+      return redirectToApp("failed", txRef);
     }
 
     const transaction = verification.data;
@@ -156,9 +127,7 @@ Deno.serve(async (req) => {
         expectedCurrency: payment.currency,
       });
 
-      return htmlResponse(
-        "Payment is not confirmed. Please contact support if you were charged."
-      );
+      return redirectToApp("failed", txRef);
     }
 
     const { error: updateError } = await supabaseAdmin
@@ -176,17 +145,14 @@ Deno.serve(async (req) => {
       throw new Error("Could not update payment status.");
     }
 
-    return htmlResponse(
-      "Payment verified successfully. Thank you!",
-      200,
-      appLink("success", txRef),
-    );
+    return redirectToApp("success", txRef);
   } catch (error) {
     console.error("Verify payment error:", error);
 
-    return htmlResponse(
-      "Something went wrong while verifying your payment. Please contact support.",
-      500
+    const txRef = new URL(req.url).searchParams.get("tx_ref");
+    return redirectToApp(
+      "failed",
+      txRef && /^FUTO_[0-9a-f-]{36}$/i.test(txRef) ? txRef : undefined,
     );
   }
 });
