@@ -3,7 +3,7 @@ import {
   Home01Icon,
   Search01Icon,
   UserCircle02Icon,
-} from "@hugeicons/core-free-icons";
+} from "@/lib/icons";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import { BlurView } from "expo-blur";
 import { Tabs, router } from "expo-router";

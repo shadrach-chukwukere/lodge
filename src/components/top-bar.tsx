@@ -1,4 +1,4 @@
-import { Notification01Icon } from "@hugeicons/core-free-icons";
+import { Notification01Icon } from "@/lib/icons";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import { Image } from "expo-image";
 import { router } from "expo-router";

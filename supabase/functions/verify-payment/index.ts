@@ -1,35 +1,62 @@
 
 import { createClient } from "npm:@supabase/supabase-js@2";
 
-const appLink = (paymentStatus: "success" | "cancelled" | "failed", txRef?: string) => {
-  const params = new URLSearchParams({ payment: paymentStatus });
-  if (txRef) params.set("tx_ref", txRef);
-  return `haven://agent/subscription?${params.toString()}`;
+const RATE_LIMIT_MS = 3000; // max one verification per tx_ref per 3s
+
+const SITE_URL =
+  Deno.env.get("SITE_URL") ?? "https://haven-app-eight.vercel.app";
+
+const corsHeaders = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, apikey, content-type",
 };
 
-const redirectToApp = (
-  paymentStatus: "success" | "cancelled" | "failed",
-  txRef?: string,
-) =>
-  new Response(null, {
-    status: 302,
+const jsonResponse = (data: unknown, status = 200) =>
+  new Response(JSON.stringify(data), {
+    status,
     headers: {
-      Location: appLink(paymentStatus, txRef),
+      ...corsHeaders,
+      "Content-Type": "application/json",
       "Cache-Control": "no-store",
     },
   });
 
 const getSecretKey = () => {
   const keys = Deno.env.get("SUPABASE_SECRET_KEYS");
-
   if (keys) return JSON.parse(keys).default;
-
   return Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
 };
 
+const redirectToReturn = (status: string, txRef?: string) => {
+  const url = new URL(`${SITE_URL}/payment/return`);
+  url.searchParams.set("status", status);
+  if (txRef) url.searchParams.set("tx_ref", txRef);
+  return new Response(null, {
+    status: 302,
+    headers: {
+      Location: url.toString(),
+      "Cache-Control": "no-store",
+    },
+  });
+};
+
+const rateLimitKey = (txRef: string) => `rate_limit:${txRef}`;
+
 Deno.serve(async (req) => {
   if (req.method !== "GET") {
-    return redirectToApp("failed");
+    return redirectToReturn("failed");
+  }
+
+  const url = new URL(req.url);
+  const txRef = url.searchParams.get("tx_ref");
+  const format = url.searchParams.get("format");
+  const isJson = format === "json";
+
+  if (!txRef || !/^FUTO_[0-9a-f-]{36}$/i.test(txRef)) {
+    if (isJson) {
+      return jsonResponse({ error: "invalid tx_ref", verified: false }, 400);
+    }
+    return redirectToReturn("failed");
   }
 
   try {
@@ -38,58 +65,88 @@ Deno.serve(async (req) => {
     const flutterwaveSecret = Deno.env.get("FLW_SECRET_KEY");
 
     if (!supabaseUrl || !serviceRoleKey || !flutterwaveSecret) {
-      throw new Error("Payment verification is not configured.");
-    }
-
-    const url = new URL(req.url);
-
-    const txRef = url.searchParams.get("tx_ref");
-    const redirectStatus = url.searchParams.get("status");
-
-    if (!txRef || !/^FUTO_[0-9a-f-]{36}$/i.test(txRef)) {
-      return redirectToApp("failed");
-    }
-
-    const supabaseAdmin = createClient(
-      supabaseUrl,
-      serviceRoleKey,
-      {
-        auth: {
-          persistSession: false,
-          autoRefreshToken: false,
-        },
+      if (isJson) {
+        return jsonResponse(
+          { error: "Payment verification is not configured.", verified: false },
+          500,
+        );
       }
-    );
+      return redirectToReturn("failed");
+    }
 
-    const { data: payment, error: paymentError } =
-      await supabaseAdmin
+    const supabaseAdmin = createClient(supabaseUrl, serviceRoleKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+
+    // --- Rate limit: skip re-verification within RATE_LIMIT_MS ---
+    const { data: limitRow } = await supabaseAdmin
+      .from("payment_rate_limits")
+      .select("last_verified_at, check_count")
+      .eq("tx_ref", txRef)
+      .maybeSingle();
+
+    const now = new Date().toISOString();
+    const recentlyChecked =
+      limitRow &&
+      Date.now() - new Date(limitRow.last_verified_at).getTime() <
+        RATE_LIMIT_MS;
+
+    if (recentlyChecked) {
+      // Return the last-known status without calling Flutterwave again.
+      const { data: cached } = await supabaseAdmin
         .from("subscription_payments")
-        .select("id, tx_ref, amount, currency, status")
+        .select("id, tx_ref, amount, currency, status, flutterwave_transaction_id, updated_at")
         .eq("tx_ref", txRef)
         .single();
+      if (isJson) {
+        return jsonResponse({
+          payment: cached ?? null,
+          txRef,
+          verified: cached?.status === "successful",
+          rateLimited: true,
+        });
+      }
+      return redirectToReturn(cached?.status ?? "failed", txRef);
+    }
+
+    await supabaseAdmin
+      .from("payment_rate_limits")
+      .upsert(
+        {
+          tx_ref: txRef,
+          last_verified_at: now,
+          updated_at: now,
+        },
+        { onConflict: "tx_ref" },
+      );
+
+    const { data: payment, error: paymentError } = await supabaseAdmin
+      .from("subscription_payments")
+      .select("id, tx_ref, amount, currency, status")
+      .eq("tx_ref", txRef)
+      .single();
 
     if (paymentError || !payment) {
-      return redirectToApp("failed", txRef);
+      if (isJson) {
+        return jsonResponse({ error: "payment not found", verified: false }, 404);
+      }
+      return redirectToReturn("failed");
     }
 
-    // Do not process a payment that has already been confirmed.
+    // Already confirmed — nothing to do.
     if (payment.status === "successful") {
-      return redirectToApp("success", txRef);
+      if (isJson) {
+        return jsonResponse({
+          payment,
+          txRef: payment.tx_ref,
+          verified: true,
+          alreadyProcessed: true,
+        });
+      }
+      return redirectToReturn("success", payment.tx_ref);
     }
 
-    if (redirectStatus === "cancelled") {
-      await supabaseAdmin
-        .from("subscription_payments")
-        .update({
-          status: "cancelled",
-          updated_at: new Date().toISOString(),
-        })
-        .eq("tx_ref", txRef)
-        .eq("status", "pending");
-
-      return redirectToApp("cancelled", txRef);
-    }
-
+    // Always verify with Flutterwave before changing state.
     const verificationResponse = await fetch(
       `https://api.flutterwave.com/v3/transactions/verify_by_reference?tx_ref=${encodeURIComponent(txRef)}`,
       {
@@ -103,21 +160,54 @@ Deno.serve(async (req) => {
 
     const verification = await verificationResponse.json();
 
-    if (!verificationResponse.ok || verification.status !== "success") {
-      console.error("Flutterwave verification failed:", verification);
-      return redirectToApp("failed", txRef);
+    if (!verificationResponse.ok) {
+      // Transient Flutterwave error — caller should retry.
+      console.error("Flutterwave verification request failed:", verification);
+      if (isJson) {
+        return jsonResponse(
+          { error: "verification request failed", verified: false },
+          502,
+        );
+      }
+      return redirectToReturn("failed", txRef);
+    }
+
+    if (verification.status !== "success") {
+      console.error("Flutterwave verification unsuccessful:", verification);
+      if (isJson) {
+        return jsonResponse(
+          { error: "verification unsuccessful", verified: false },
+          502,
+        );
+      }
+      return redirectToReturn("failed", txRef);
     }
 
     const transaction = verification.data;
 
-    const isValid =
-      transaction?.status === "successful" &&
-      transaction?.tx_ref === payment.tx_ref &&
+    const amountsMatch =
+      String(transaction?.tx_ref) === payment.tx_ref &&
       String(transaction?.currency).toUpperCase() ===
         payment.currency.toUpperCase() &&
       Number(transaction?.amount) === Number(payment.amount);
 
-    if (!isValid) {
+    // Still being processed by Flutterwave (e.g. bank transfer pending).
+    // Don't flip the row to failed — the webhook or a later retry can confirm it.
+    if (transaction?.status !== "successful") {
+      const flwStatus = String(transaction?.status ?? "pending");
+      if (isJson) {
+        return jsonResponse({
+          verified: false,
+          status: flwStatus,
+          payment: { ...payment, status: flwStatus },
+          txRef,
+          error: "Payment is still being processed.",
+        });
+      }
+      return redirectToReturn(flwStatus === "failed" ? "failed" : "pending", txRef);
+    }
+
+    if (!amountsMatch) {
       console.error("Payment verification mismatch:", {
         txRef,
         transactionStatus: transaction?.status,
@@ -126,8 +216,13 @@ Deno.serve(async (req) => {
         transactionCurrency: transaction?.currency,
         expectedCurrency: payment.currency,
       });
-
-      return redirectToApp("failed", txRef);
+      if (isJson) {
+        return jsonResponse(
+          { error: "verification mismatch", verified: false },
+          400,
+        );
+      }
+      return redirectToReturn("failed", txRef);
     }
 
     const { error: updateError } = await supabaseAdmin
@@ -145,14 +240,33 @@ Deno.serve(async (req) => {
       throw new Error("Could not update payment status.");
     }
 
-    return redirectToApp("success", txRef);
+    const updated = {
+      ...payment,
+      status: "successful" as const,
+      flutterwave_transaction_id: String(transaction.id),
+    };
+
+    if (isJson) {
+      return jsonResponse({
+        payment: updated,
+        txRef: payment.tx_ref,
+        verified: true,
+        alreadyProcessed: false,
+      });
+    }
+
+    return redirectToReturn("success", txRef);
   } catch (error) {
     console.error("Verify payment error:", error);
 
-    const txRef = new URL(req.url).searchParams.get("tx_ref");
-    return redirectToApp(
-      "failed",
-      txRef && /^FUTO_[0-9a-f-]{36}$/i.test(txRef) ? txRef : undefined,
-    );
+    if (isJson) {
+      return jsonResponse(
+        { error: "verification error", verified: false },
+        500,
+      );
+    }
+    const safeTxRef =
+      txRef && /^FUTO_[0-9a-f-]{36}$/i.test(txRef) ? txRef : undefined;
+    return redirectToReturn("failed", safeTxRef);
   }
 });

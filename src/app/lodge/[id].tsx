@@ -17,7 +17,7 @@ import {
   Location01Icon,
   Message01Icon,
   PlayIcon,
-} from "@hugeicons/core-free-icons";
+} from "@/lib/icons";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import { useEvent } from "expo";
 import { Image } from "expo-image";

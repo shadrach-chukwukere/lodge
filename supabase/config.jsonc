@@ -200,5 +200,11 @@
       "import_map": "./functions/flutterwave-webhook/deno.json",
       "entrypoint": "./functions/flutterwave-webhook/index.ts",
     },
+    "delete-account": {
+      "enabled": true,
+      "verify_jwt": false,
+      "import_map": "./functions/delete-account/deno.json",
+      "entrypoint": "./functions/delete-account/index.ts",
+    },
   },
 }

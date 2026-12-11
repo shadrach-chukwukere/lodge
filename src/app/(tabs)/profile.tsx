@@ -6,12 +6,14 @@ import { Fonts } from "@/constants/fonts";
 import { useAgentOverview } from "@/hooks/use-agent";
 import { usePushNotifications } from "@/hooks/use-notification";
 import { useAuth } from "@/lib/auth";
+import { supabase } from "@/lib/supabase";
 import { initials } from "@/lib/format";
 import {
   BottomSheetModal,
   useBottomSheetTimingConfigs,
 } from "@gorhom/bottom-sheet";
 import {
+  Alert02Icon,
   ArrowUpRight01Icon,
   Building02Icon,
   CheckmarkBadge01Icon,
@@ -21,7 +23,7 @@ import {
   Notification01Icon,
   StarIcon,
   UserGroupIcon,
-} from "@hugeicons/core-free-icons";
+} from "@/lib/icons";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import Constants from "expo-constants";
 import { Image } from "expo-image";
@@ -50,6 +52,7 @@ export default function ProfileScreen() {
 
   const sheetRef = useRef<BottomSheetModal>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   const animationConfigs = useBottomSheetTimingConfigs({
     duration: 250,
@@ -76,6 +79,34 @@ export default function ProfileScreen() {
         onPress: () => void signOut(),
       },
     ]);
+  };
+
+  const confirmDeleteAccount = async () => {
+    await Alert.alert(
+      "Delete account",
+      "This permanently removes your profile, listings, membership and payments. It cannot be undone.",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Delete",
+          style: "destructive",
+          onPress: async () => {
+            setDeleting(true);
+            try {
+              await supabase.functions.invoke("delete-account");
+              await signOut();
+              router.replace("/start");
+            } catch (err) {
+              setDeleting(false);
+              await Alert.alert(
+                "Delete failed",
+                err instanceof Error ? err.message : "Could not delete your account.",
+              );
+            }
+          },
+        },
+      ],
+    );
   };
 
   if (!profile) {
@@ -232,6 +263,17 @@ export default function ProfileScreen() {
           />
         </View>
       </View>
+
+      <Pressable
+        style={({ pressed }) => [styles.dangerRow, pressed && styles.pressed]}
+        onPress={confirmDeleteAccount}
+        disabled={deleting}
+      >
+        <HugeiconsIcon icon={Alert02Icon} size={18} color="#E5484D" />
+        <Text style={styles.dangerText}>
+          {deleting ? "Deleting…" : "Delete account"}
+        </Text>
+      </Pressable>
 
       <Pressable
         style={({ pressed }) => [styles.signOut, pressed && styles.pressed]}
@@ -457,6 +499,23 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
+  },
+  dangerRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    minHeight: 52,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: "#F2DCDB",
+    backgroundColor: "#FDF6F6",
+    marginTop: 4,
+  },
+  dangerText: {
+    fontFamily: Fonts.semiBold,
+    fontSize: 14,
+    color: "#C0392B",
   },
   signOut: {
     flexDirection: "row",

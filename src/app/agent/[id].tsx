@@ -14,7 +14,7 @@ import {
   UserAdd01Icon,
   UserCheck01Icon,
   UserGroupIcon,
-} from "@hugeicons/core-free-icons";
+} from "@/lib/icons";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import { Image } from "expo-image";
 import { openURL } from "expo-linking";

@@ -17,23 +17,18 @@ const jsonResponse = (data: unknown, status = 200) =>
     },
   });
 
+const RATE_LIMIT_MS = 60_000; // max one new checkout per user per minute
+const REUSE_WINDOW_MS = 10 * 60 * 1000; // reuse a pending checkout for 10 min
+
 const getSecretKey = () => {
   const keys = Deno.env.get("SUPABASE_SECRET_KEYS");
-
-  if (keys) {
-    return JSON.parse(keys).default;
-  }
-
+  if (keys) return JSON.parse(keys).default;
   return Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
 };
 
 const getPublishableKey = () => {
   const keys = Deno.env.get("SUPABASE_PUBLISHABLE_KEYS");
-
-  if (keys) {
-    return JSON.parse(keys).default;
-  }
-
+  if (keys) return JSON.parse(keys).default;
   return Deno.env.get("SUPABASE_ANON_KEY");
 };
 
@@ -62,7 +57,7 @@ Deno.serve(async (req) => {
     }
 
     const redirectUrl = new URL(
-      "/functions/v1/verify-payment",
+      "/functions/v1/verify-payment?format=json",
       supabaseUrl,
     ).toString();
 
@@ -74,16 +69,12 @@ Deno.serve(async (req) => {
 
     const token = authorization.replace("Bearer ", "");
 
-    const supabaseAuth = createClient(
-      supabaseUrl,
-      publishableKey,
-      {
-        auth: {
-          persistSession: false,
-          autoRefreshToken: false,
-        },
-      }
-    );
+    const supabaseAuth = createClient(supabaseUrl, publishableKey, {
+      auth: {
+        persistSession: false,
+        autoRefreshToken: false,
+      },
+    });
 
     const {
       data: { user },
@@ -94,30 +85,28 @@ Deno.serve(async (req) => {
       return jsonResponse({ error: "Invalid user session." }, 401);
     }
 
+    const supabaseAdmin = createClient(supabaseUrl, serviceRoleKey, {
+      auth: {
+        persistSession: false,
+        autoRefreshToken: false,
+      },
+    });
+
     const body = await req.json();
     const planId = body.planId;
 
     if (
       typeof planId !== "string" ||
-      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(planId)
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+        planId,
+      )
     ) {
       return jsonResponse({ error: "Invalid subscription plan." }, 400);
     }
 
-    const supabaseAdmin = createClient(
-      supabaseUrl,
-      serviceRoleKey,
-      {
-        auth: {
-          persistSession: false,
-          autoRefreshToken: false,
-        },
-      }
-    );
-
     const { data: plan, error: planError } = await supabaseAdmin
       .from("subscription_plans")
-      .select("id, name, price_ngn, currency, is_active")
+      .select("id, name, price_ngn, currency, billing_period, is_active")
       .eq("id", planId)
       .eq("is_active", true)
       .single();
@@ -125,7 +114,7 @@ Deno.serve(async (req) => {
     if (planError || !plan) {
       return jsonResponse(
         { error: "Subscription plan not found." },
-        404
+        404,
       );
     }
 
@@ -139,15 +128,56 @@ Deno.serve(async (req) => {
     ) {
       return jsonResponse(
         { error: "Invalid subscription pricing configuration." },
-        400
+        400,
       );
     }
 
     if (!user.email) {
       return jsonResponse(
         { error: "Your account needs an email address to make payment." },
-        400
+        400,
       );
+    }
+
+    // --- Rate limit: one new checkout per user per minute ---
+    const now = new Date().toISOString();
+    const minuteAgo = new Date(Date.now() - RATE_LIMIT_MS).toISOString();
+    const { data: recent } = await supabaseAdmin
+      .from("subscription_payments")
+      .select("id")
+      .eq("user_id", user.id)
+      .gte("created_at", minuteAgo)
+      .maybeSingle();
+
+    if (recent) {
+      return jsonResponse(
+        { error: "A payment was started recently. Please try again shortly." },
+        429,
+      );
+    }
+
+    // --- Idempotency: reuse an existing pending checkout (<10 min old) ---
+    const tenMinAgo = new Date(Date.now() - REUSE_WINDOW_MS).toISOString();
+    const { data: existing } = await supabaseAdmin
+      .from("subscription_payments")
+      .select("id, tx_ref, checkout_url, status, amount, currency, created_at")
+      .eq("user_id", user.id)
+      .eq("plan_id", plan.id)
+      .eq("status", "pending")
+      .gte("created_at", tenMinAgo)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (existing?.checkout_url) {
+      return jsonResponse({
+        success: true,
+        checkoutUrl: existing.checkout_url,
+        txRef: existing.tx_ref,
+        amount: existing.amount,
+        currency: existing.currency,
+        reused: true,
+      });
     }
 
     const txRef = `FUTO_${crypto.randomUUID()}`;
@@ -195,12 +225,10 @@ Deno.serve(async (req) => {
           customer: {
             email: user.email,
             name: customerName,
-            ...(customerPhone
-              ? { phone_number: customerPhone }
-              : {}),
+            ...(customerPhone ? { phone_number: customerPhone } : {}),
           },
           customizations: {
-            title: "FUTO Subscription",
+            title: "Haven",
             description: plan.name,
           },
         }),
@@ -248,6 +276,7 @@ Deno.serve(async (req) => {
       txRef,
       amount,
       currency,
+      reused: false,
     });
   } catch (error) {
     console.error("Create payment error:", error);
@@ -259,7 +288,7 @@ Deno.serve(async (req) => {
             ? error.message
             : "Unable to initialize payment.",
       },
-      500
+      500,
     );
   }
 });

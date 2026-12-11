@@ -9,7 +9,7 @@ import {
 import type { Filters } from "@/lib/filters";
 import type { LodgeCondition } from "@/lib/types";
 import type { LodgeFilters } from "@/lib/lodges";
-import { ArrowLeft01Icon } from "@hugeicons/core-free-icons";
+import { ArrowLeft01Icon } from "@/lib/icons";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useMemo, useState } from "react";

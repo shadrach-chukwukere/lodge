@@ -3,5 +3,4 @@ export const Fonts = {
   medium: "SpaceGroteskMedium",
   semiBold: "SpaceGroteskSemiBold",
   bold: "SpaceGroteskBold",
-  light: "SpaceGroteskLight",
 };

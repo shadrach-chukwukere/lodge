@@ -15,7 +15,7 @@ import {
   Building02Icon,
   PencilEdit01Icon,
   Tag01Icon,
-} from "@hugeicons/core-free-icons";
+} from "@/lib/icons";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import { BottomSheetModal } from "@gorhom/bottom-sheet";
 import { Image } from "expo-image";

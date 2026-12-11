@@ -9,9 +9,9 @@
     "scheme": "haven",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "icon": "./assets/expo.icon",
       "bundleIdentifier": "com.haven.app",
       "supportsTablet": true,
+      "associatedDomains": ["applinks:haven-app-eight.vercel.app"],
       "infoPlist": {
         "CFBundleURLTypes": [
           {
@@ -26,11 +26,24 @@
       "package": "com.haven.app",
       "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
-        "backgroundColor": "#ffffff",
-        "foregroundImage": "./assets/images/android-icon-foreground.png",
-        "backgroundImage": "./assets/images/android-icon-background.png",
-        "monochromeImage": "./assets/images/android-icon-monochrome.png"
+        "backgroundColor": "#0077BE",
+        "foregroundImage": "./assets/images/adaptive-icon.png",
+        "monochromeImage": "./assets/images/adaptive-icon.png"
       },
+      "intentFilters": [
+        {
+          "action": "VIEW",
+          "autoVerify": true,
+          "data": [
+            {
+              "scheme": "https",
+              "host": "haven-app-eight.vercel.app",
+              "pathPrefix": "/payment"
+            }
+          ],
+          "category": ["BROWSABLE", "DEFAULT"]
+        }
+      ],
       "predictiveBackGestureEnabled": true,
       "permissions": ["android.permission.RECORD_AUDIO"]
     },
@@ -70,15 +83,15 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#ffffff",
-          "image": "./assets/images/splash-icon.png",
-          "imageWidth": 76
+          "backgroundColor": "#0077BE",
+          "image": "./assets/images/adaptive-icon.png",
+          "imageWidth": 180
         }
       ],
       [
         "expo-notifications",
         {
-          "icon": "./assets/images/android-icon-monochrome.png",
+          "icon": "./assets/images/adaptive-icon.png",
           "color": "#0077BE",
           "sounds": ["./assets/notify.wav"],
           "defaultChannel": "haven_notifications_v2"

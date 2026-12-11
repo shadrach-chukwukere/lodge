@@ -14,7 +14,7 @@ import {
   Location01Icon,
   Message01Icon,
   Tag01Icon,
-} from "@hugeicons/core-free-icons";
+} from "@/lib/icons";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import { router, Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";

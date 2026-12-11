@@ -15,14 +15,15 @@ import {
   HelpCircleIcon,
   Notification01Icon,
   UserGroupIcon,
-} from "@hugeicons/core-free-icons";
+} from "@/lib/icons";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import * as Linking from "expo-linking";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  AppState,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -30,6 +31,7 @@ import {
   Text,
   View,
 } from "react-native";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 type SubscriptionPlan = {
@@ -42,7 +44,14 @@ type SubscriptionPlan = {
   features: string[];
 };
 
+type PendingPayment = {
+  txRef: string;
+  planId: string;
+  createdAt: number;
+};
+
 const SUPPORT_EMAIL = "support@haven.app";
+const PENDING_PAYMENT_KEY = "haven_pending_payment";
 
 const formatPrice = (amount: number) =>
   new Intl.NumberFormat("en-NG", {
@@ -50,6 +59,32 @@ const formatPrice = (amount: number) =>
     currency: "NGN",
     maximumFractionDigits: 0,
   }).format(amount);
+
+const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL;
+
+async function getPendingPayment(): Promise<PendingPayment | null> {
+  try {
+    const raw = await AsyncStorage.getItem(PENDING_PAYMENT_KEY);
+    if (!raw) return null;
+    return JSON.parse(raw) as PendingPayment;
+  } catch {
+    return null;
+  }
+}
+
+async function setPendingPayment(payment: PendingPayment | null) {
+  try {
+    if (payment) {
+      await AsyncStorage.setItem(PENDING_PAYMENT_KEY, JSON.stringify(payment));
+    } else {
+      await AsyncStorage.removeItem(PENDING_PAYMENT_KEY);
+    }
+  } catch {
+    // Storage failures must not block the payment flow.
+  }
+}
+
+type PaymentStatus = "idle" | "checking" | "success" | "failed" | "cancelled" | "pending";
 
 export default function SubscriptionScreen() {
   const params = useLocalSearchParams<{
@@ -62,6 +97,8 @@ export default function SubscriptionScreen() {
   const [paying, setPaying] = useState(false);
   const [error, setError] = useState("");
   const [entitlement, setEntitlement] = useState<AgentEntitlement | null>(null);
+  const [paymentStatus, setPaymentStatus] = useState<PaymentStatus>("idle");
+  const appState = useRef(AppState.currentState);
 
   const fetchPlan = useCallback(async () => {
     setError("");
@@ -90,20 +127,90 @@ export default function SubscriptionScreen() {
     }
   }, []);
 
+  /**
+   * Asks the server to confirm a payment. The server is the source of truth:
+   * it verifies with Flutterwave and updates the payment row, so the client
+   * never trusts the browser redirect alone.
+   */
+  const verifyPayment = useCallback(
+    async (txRef: string) => {
+      if (!supabaseUrl) return;
+      setPaymentStatus("checking");
+      try {
+        const res = await fetch(
+          `${supabaseUrl}/functions/v1/verify-payment?format=json&tx_ref=${encodeURIComponent(
+            txRef,
+          )}`,
+          { headers: { Accept: "application/json" } },
+        );
+        if (!res.ok) {
+          setPaymentStatus("failed");
+          return;
+        }
+        const body = await res.json();
+        if (body.verified) {
+          await setPendingPayment(null);
+          setPaymentStatus("success");
+          await fetchPlan();
+        } else if (
+          body.rateLimited ||
+          body.status === "pending" ||
+          body.payment?.status === "pending"
+        ) {
+          setPaymentStatus("pending");
+        } else {
+          setPaymentStatus("failed");
+        }
+      } catch {
+        setPaymentStatus("failed");
+      }
+    },
+    [fetchPlan],
+  );
+
   useEffect(() => {
     const load = async () => {
       await fetchPlan();
       setLoading(false);
+
+      // Resume any in-flight payment when the screen mounts (covers the case
+      // where the app was killed or backgrounded while OPay/the bank was open).
+      const pending = await getPendingPayment();
+      if (pending) {
+        void verifyPayment(pending.txRef);
+      } else if (params.tx_ref) {
+        void verifyPayment(params.tx_ref);
+      }
     };
     void load();
-  }, [fetchPlan]);
+  }, [fetchPlan, verifyPayment, params.tx_ref]);
 
+  // Re-check a pending payment whenever the app returns to the foreground.
   useEffect(() => {
-    if (params.payment !== "success") return;
+    const subscription = AppState.addEventListener("change", (next) => {
+      if (appState.current !== "active" && next === "active") {
+        const pending = getPendingPayment();
+        void pending.then((p) => p && verifyPayment(p.txRef));
+      }
+      appState.current = next;
+    });
+    return () => subscription.remove();
+  }, [verifyPayment]);
 
-    const timer = setTimeout(() => void fetchPlan(), 0);
-    return () => clearTimeout(timer);
-  }, [params.payment, fetchPlan]);
+  // Deep-link return (haven://agent/subscription?payment=...&tx_ref=...).
+  useEffect(() => {
+    const subscription = Linking.addEventListener("url", ({ url }) => {
+      try {
+        const parsed = Linking.parse(url);
+        if (parsed?.queryParams?.tx_ref) {
+          void verifyPayment(parsed.queryParams.tx_ref as string);
+        }
+      } catch {
+        // Ignore unparseable deep links.
+      }
+    });
+    return () => subscription.remove();
+  }, [verifyPayment]);
 
   const onRefresh = async () => {
     setRefreshing(true);
@@ -117,6 +224,7 @@ export default function SubscriptionScreen() {
     try {
       setPaying(true);
       setError("");
+      setPaymentStatus("checking");
 
       const { data, error: paymentError } = await supabase.functions.invoke(
         "create-payment",
@@ -128,39 +236,33 @@ export default function SubscriptionScreen() {
         throw new Error("Unable to initialize payment.");
       }
 
-      const returnUrl = Linking.createURL("agent/subscription");
-      console.log(returnUrl);
-      const browserResult = await WebBrowser.openAuthSessionAsync(
-        data.checkoutUrl,
-        returnUrl,
-      );
+      // Remember the checkout so we can confirm it after the user returns from
+      // OPay / the bank / Flutterwave, even if the app is backgrounded.
+      await setPendingPayment({
+        txRef: data.txRef,
+        planId: plan.id,
+        createdAt: Date.now(),
+      });
 
-      if (browserResult.type === "success") {
-        const { queryParams } = Linking.parse(browserResult.url);
-        const payment = queryParams?.payment;
-        const txRef = queryParams?.tx_ref;
-        if (
-          payment === "success" ||
-          payment === "cancelled" ||
-          payment === "failed"
-        ) {
-          router.replace({
-            pathname: "/agent/subscription",
-            params: {
-              payment,
-              ...(typeof txRef === "string" ? { tx_ref: txRef } : {}),
-            },
-          });
-        }
-      }
+      // Open the checkout in a regular browser. We deliberately do NOT await a
+      // deep-link callback: custom-scheme redirects are blocked by OPay/bank
+      // browsers and would lose the auth session. The server confirms the
+      // payment when the user comes back (AppState / deep link / mount).
+      await WebBrowser.openBrowserAsync(data.checkoutUrl).catch(() => {
+        // The browser may already be closed by the time this resolves; the
+        // payment is still confirmed via verifyPayment on return.
+      });
 
-      await fetchPlan();
+      // Confirm immediately in case Flutterwave redirects before the webhook
+      // arrives, then rely on AppState / deep-link for the final confirmation.
+      await verifyPayment(data.txRef);
     } catch (err) {
       setError(
         err instanceof Error
           ? err.message
           : "Unable to initialize payment. Please try again.",
       );
+      setPaymentStatus("failed");
     } finally {
       setPaying(false);
     }
@@ -168,11 +270,11 @@ export default function SubscriptionScreen() {
 
   const isActive = entitlement?.status === "active";
   const paymentNotice =
-    params.payment === "success"
+    paymentStatus === "success"
       ? "Payment confirmed. Your membership is now active."
-      : params.payment === "cancelled"
+      : paymentStatus === "cancelled"
         ? "Payment cancelled. No membership charge was completed."
-        : params.payment === "failed"
+        : paymentStatus === "failed"
           ? "We could not confirm the payment. Refresh the page to check your membership."
           : "";
 
@@ -214,35 +316,60 @@ export default function SubscriptionScreen() {
           </Text>
         </View>
 
-        {paymentNotice ? (
+        {paymentNotice || paymentStatus === "checking" || paymentStatus === "pending" ? (
           <View
             style={[
               styles.paymentNotice,
-              params.payment === "cancelled" && styles.paymentNoticeMuted,
+              paymentStatus === "cancelled" && styles.paymentNoticeMuted,
+              paymentStatus === "checking" && styles.paymentNoticeMuted,
+              paymentStatus === "pending" && styles.paymentNoticeMuted,
             ]}
           >
             <View style={styles.paymentNoticeIcon}>
-              <HugeiconsIcon
-                icon={
-                  params.payment === "cancelled"
-                    ? HelpCircleIcon
-                    : CheckmarkBadge01Icon
-                }
-                size={18}
-                color={
-                  params.payment === "cancelled" ? "#777777" : accentColour
-                }
-              />
+              {paymentStatus === "checking" || paymentStatus === "pending" ? (
+                <ActivityIndicator size="small" color={accentColour} />
+              ) : (
+                <HugeiconsIcon
+                  icon={
+                    paymentStatus === "cancelled"
+                      ? HelpCircleIcon
+                      : CheckmarkBadge01Icon
+                  }
+                  size={18}
+                  color={
+                    paymentStatus === "cancelled" ? "#777777" : accentColour
+                  }
+                />
+              )}
             </View>
             <Text
               selectable
               style={[
                 styles.paymentNoticeText,
-                params.payment === "cancelled" && styles.paymentNoticeTextMuted,
+                (paymentStatus === "cancelled" ||
+                  paymentStatus === "checking" ||
+                  paymentStatus === "pending") &&
+                  styles.paymentNoticeTextMuted,
               ]}
             >
-              {paymentNotice}
+              {paymentNotice ||
+                (paymentStatus === "checking"
+                  ? "Confirming your payment…"
+                  : paymentStatus === "pending"
+                    ? "Still confirming your payment. You can close this screen."
+                    : "")}
             </Text>
+            {paymentStatus === "pending" && (
+              <Pressable
+                onPress={() => {
+                  const pending = getPendingPayment();
+                  void pending.then((p) => p && verifyPayment(p.txRef));
+                }}
+                style={styles.checkButton}
+              >
+                <Text style={styles.checkButtonText}>Check payment status</Text>
+              </Pressable>
+            )}
           </View>
         ) : null}
 
@@ -520,6 +647,18 @@ const styles = StyleSheet.create({
   },
   paymentNoticeTextMuted: {
     color: "#666666",
+  },
+  checkButton: {
+    marginLeft: 12,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 6,
+    backgroundColor: "rgba(0,119,190,0.10)",
+  },
+  checkButtonText: {
+    fontSize: 11,
+    color: accentColour,
+    fontFamily: Fonts.semiBold,
   },
   loading: {
     minHeight: 260,

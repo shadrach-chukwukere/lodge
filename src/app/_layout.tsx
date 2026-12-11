@@ -50,7 +50,6 @@ function RootNavigator() {
     SpaceGroteskMedium: require("../../assets/font/SpaceGrotesk-Medium.ttf"),
     SpaceGroteskSemiBold: require("../../assets/font/SpaceGrotesk-SemiBold.ttf"),
     SpaceGroteskBold: require("../../assets/font/SpaceGrotesk-Bold.ttf"),
-    SpaceGroteskLight: require("../../assets/font/SpaceGrotesk-Light.ttf"),
   });
 
   const ready = fontsLoaded && !initializing;

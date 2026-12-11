@@ -1,6 +1,6 @@
 import { FilterBar } from "@/components/filter-bar";
 import type { Filters } from "@/lib/filters";
-import { ArrowLeft01Icon } from "@hugeicons/core-free-icons";
+import { ArrowLeft01Icon } from "@/lib/icons";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { router, Stack } from "expo-router";

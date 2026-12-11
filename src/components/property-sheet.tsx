@@ -11,7 +11,7 @@ import type { SelectedMedia } from "@/hooks/use-media-picker";
 import { getErrorMessage } from "@/lib/errors";
 import { digitsOnly, formatPrice } from "@/lib/format";
 import type { Lodge, LodgeCondition, LodgeMedia } from "@/lib/types";
-import { Cancel01Icon, Delete02Icon } from "@hugeicons/core-free-icons";
+import { Cancel01Icon, Delete02Icon } from "@/lib/icons";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import { Image } from "expo-image";
 import { useState } from "react";

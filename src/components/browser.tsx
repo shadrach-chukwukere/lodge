@@ -1,5 +1,5 @@
 import type { Lodge } from "@/lib/types";
-import { Bookmark02Icon, Building02Icon } from "@hugeicons/core-free-icons";
+import { Bookmark02Icon, Building02Icon } from "@/lib/icons";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import { Image } from "expo-image";
 import { router, useFocusEffect } from "expo-router";

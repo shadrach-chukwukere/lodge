@@ -1,4 +1,4 @@
-import { Camera01Icon } from "@hugeicons/core-free-icons";
+import { Camera01Icon } from "@/lib/icons";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import { Image } from "expo-image";
 import { useEffect } from "react";

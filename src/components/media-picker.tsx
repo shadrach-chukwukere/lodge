@@ -1,4 +1,4 @@
-import { Cancel01Icon, Upload01Icon } from "@hugeicons/core-free-icons";
+import { Cancel01Icon, Upload01Icon } from "@/lib/icons";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import { Image } from "expo-image";
 import { useEffect } from "react";

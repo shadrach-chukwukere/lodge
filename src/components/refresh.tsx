@@ -1,5 +1,5 @@
 import { useHaptics } from "@/hooks/use-haptics";
-import { Loading03Icon } from "@hugeicons/core-free-icons";
+import { Loading03Icon } from "@/lib/icons";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import { useEffect, type ReactNode } from "react";
 import {
