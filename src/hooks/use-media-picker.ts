@@ -3,6 +3,8 @@ import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import * as ImagePicker from "expo-image-picker";
 import { useCallback, useMemo, useState } from "react";
 
+export const MAX_MEDIA_BYTES = 50 * 1024 * 1024;
+
 type MediaType = "image" | "video" | "mixed";
 type SelectionMode = "single" | "multiple";
 
@@ -24,6 +26,7 @@ type UseMediaPickerProps = {
   minCount?: number;
   imageQuality?: number;
   allowsEditing?: boolean;
+  maxFileSizeBytes?: number;
 };
 
 export function useMediaPicker({
@@ -33,6 +36,7 @@ export function useMediaPicker({
   minCount = 1,
   imageQuality = 0.8,
   allowsEditing = false,
+  maxFileSizeBytes = MAX_MEDIA_BYTES,
 }: UseMediaPickerProps = {}) {
   const [media, setMedia] = useState<SelectedMedia[]>([]);
   const [loading, setLoading] = useState(false);
@@ -77,7 +81,7 @@ export function useMediaPicker({
         fileName,
         mimeType,
         mediaType: isImage ? "image" : "video",
-        fileSize: file.size ?? 0,
+        fileSize: file.size ?? asset.fileSize ?? 0,
       };
     },
     [imageQuality],
@@ -125,9 +129,26 @@ export function useMediaPicker({
 
       if (result.canceled) return;
 
-      const selected = await Promise.all(
+      const processed = await Promise.all(
         result.assets.slice(0, remaining).map(processFile),
       );
+      const selected = processed.filter(
+        (item) => item.fileSize <= maxFileSizeBytes,
+      );
+
+      if (selected.length < processed.length) {
+        const limitMb = Math.max(
+          1,
+          Math.round(maxFileSizeBytes / (1024 * 1024)),
+        );
+        setError(
+          selected.length === 0
+            ? `That file is too large. Choose a file under ${limitMb} MB.`
+            : `Some files were skipped because they exceed the ${limitMb} MB limit.`,
+        );
+      }
+
+      if (selected.length === 0) return;
 
       setMedia((current) =>
         mode === "single"
@@ -146,6 +167,7 @@ export function useMediaPicker({
     mediaType,
     mode,
     allowsEditing,
+    maxFileSizeBytes,
     processFile,
   ]);
 

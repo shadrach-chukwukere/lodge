@@ -126,11 +126,13 @@ export function useSaveToggle() {
       return { previous };
     },
     onError: (_error, _variables, context) => {
-      if (!userId || !context?.previous) return;
-      queryClient.setQueryData(
-        queryKeys.savedIds(userId),
-        context.previous,
-      );
+      if (!userId || !context) return;
+      const key = queryKeys.savedIds(userId);
+      if (context.previous === undefined) {
+        queryClient.removeQueries({ queryKey: key, exact: true });
+      } else {
+        queryClient.setQueryData(key, context.previous);
+      }
     },
     onSettled: () => {
       if (!userId) return;

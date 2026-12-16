@@ -126,17 +126,7 @@ export async function updateProfileRow(
     .select("*")
     .single();
 
-  if (error) {
-    console.log({
-      message: error.message,
-      code: error.code,
-      details: error.details,
-      hint: error.hint,
-      userId: id,
-    });
-
-    throw error;
-  }
+  if (error) throw error;
   return mapProfile(data as ProfileRow);
 }
 

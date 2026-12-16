@@ -11,7 +11,7 @@ const TOKEN_KEY = "expo-push-token";
 
 export type PushRegistration =
   | { ok: true; token: string }
-  | { ok: false; reason: string };
+  | { ok: false; reason: string; permissionDenied?: boolean };
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
@@ -41,7 +41,10 @@ async function ensureAndroidChannel() {
 }
 
 async function saveToken(userId: string, token: string) {
-  // Keep one active token per user so stale devices are not sent to.
+  const previousToken = await AsyncStorage.getItem(TOKEN_KEY).catch(() => null);
+
+  // Keep tokens for every device the user is signed in on. Only remove the
+  // previous token from this device if Expo rotated it.
   const { error: upsertError } = await supabase
     .from("push_tokens")
     .upsert(
@@ -50,15 +53,20 @@ async function saveToken(userId: string, token: string) {
     );
   if (upsertError) throw upsertError;
 
-  const { error: cleanupError } = await supabase
-    .from("push_tokens")
-    .delete()
-    .eq("user_id", userId)
-    .neq("token", token);
-  if (cleanupError) throw cleanupError;
+  if (previousToken && previousToken !== token) {
+    const { error: cleanupError } = await supabase
+      .from("push_tokens")
+      .delete()
+      .eq("user_id", userId)
+      .eq("token", previousToken);
+    if (cleanupError) {
+      console.warn("[push] Could not remove rotated token", cleanupError.message);
+    }
+  }
 
-  // Local storage is only a cache for sign-out cleanup; the DB is the source
-  // of truth, so a storage failure must not discard a successfully saved token.
+  // Local storage is only a cache for sign-out cleanup and rotation cleanup;
+  // the DB is the source of truth, so a storage failure must not discard a
+  // successfully saved token.
   await AsyncStorage.setItem(TOKEN_KEY, token).catch(() => {});
 }
 
@@ -68,7 +76,13 @@ async function saveToken(userId: string, token: string) {
  */
 export async function registerPushToken(
   userId: string,
-  { requestPermission = false }: { requestPermission?: boolean } = {},
+  {
+    requestPermission = false,
+    devicePushToken,
+  }: {
+    requestPermission?: boolean;
+    devicePushToken?: Notifications.DevicePushToken;
+  } = {},
 ): Promise<PushRegistration> {
   if (Platform.OS === "web" || !Device.isDevice) {
     return {
@@ -95,6 +109,7 @@ export async function registerPushToken(
   if (!permission.granted) {
     return {
       ok: false,
+      permissionDenied: true,
       reason: permission.canAskAgain
         ? "Notification permission was not granted."
         : "Notifications are blocked in device settings. Enable them there and try again.",
@@ -109,7 +124,14 @@ export async function registerPushToken(
   let token: string;
   try {
     // getExpoPushTokenAsync resolves to { data: string }, not a bare string.
-    const result = await Notifications.getExpoPushTokenAsync({ projectId: id });
+    // Pass the rotated device token through when called from the token
+    // listener so it does not call getDevicePushTokenAsync (which would emit
+    // the listener event again).
+    const result = await Notifications.getExpoPushTokenAsync(
+      devicePushToken
+        ? { projectId: id, devicePushToken }
+        : { projectId: id },
+    );
     token = result.data;
   } catch (error) {
     return {

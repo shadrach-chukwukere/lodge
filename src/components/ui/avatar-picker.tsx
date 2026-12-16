@@ -33,6 +33,7 @@ export default function ProfilePicturePicker({
     maxCount: 1,
     imageQuality: 0.8,
     allowsEditing: true,
+    maxFileSizeBytes: 5 * 1024 * 1024,
   });
 
   const selectedImage = media[0] ?? null;

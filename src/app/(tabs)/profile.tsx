@@ -5,8 +5,14 @@ import { accentColour } from "@/constants/color";
 import { Fonts } from "@/constants/fonts";
 import { useAgentOverview } from "@/hooks/use-agent";
 import { usePushNotifications } from "@/hooks/use-notification";
+import {
+  cancelAccountDeletionRequest,
+  fetchPendingDeletionRequest,
+  requestAccountDeletion,
+  type AccountDeletionRequest,
+} from "@/lib/account-deletion";
 import { useAuth } from "@/lib/auth";
-import { supabase } from "@/lib/supabase";
+import { getErrorMessage } from "@/lib/errors";
 import { initials } from "@/lib/format";
 import {
   BottomSheetModal,
@@ -28,8 +34,8 @@ import { HugeiconsIcon } from "@hugeicons/react-native";
 import Constants from "expo-constants";
 import { Image } from "expo-image";
 import { openURL } from "expo-linking";
-import { router } from "expo-router";
-import { useRef, useState } from "react";
+import { router, useFocusEffect } from "expo-router";
+import { useCallback, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -43,8 +49,27 @@ import { Easing } from "react-native-reanimated";
 
 const SUPPORT_EMAIL = "support@haven.app";
 
+function deletionErrorMessage(error: unknown) {
+  const code = (error as { code?: string } | null)?.code;
+  const message = getErrorMessage(error);
+
+  if (
+    code === "42P01" ||
+    code === "PGRST205" ||
+    /does not exist|could not find the table/i.test(message)
+  ) {
+    return "Account deletion requests are not available right now. Please contact support@haven.app.";
+  }
+
+  if (code === "23505") {
+    return "You already have a pending deletion request.";
+  }
+
+  return message;
+}
+
 export default function ProfileScreen() {
-  const { user, profile, signOut, refreshProfile } = useAuth();
+  const { user, profile, profileError, signOut, refreshProfile } = useAuth();
   const { enabled, busy, setEnabled } = usePushNotifications();
   const overview = useAgentOverview(
     profile?.role === "agent" ? profile.id : undefined,
@@ -52,13 +77,36 @@ export default function ProfileScreen() {
 
   const sheetRef = useRef<BottomSheetModal>(null);
   const [refreshing, setRefreshing] = useState(false);
-  const [deleting, setDeleting] = useState(false);
+  const [retrying, setRetrying] = useState(false);
+  const [deletionRequest, setDeletionRequest] =
+    useState<AccountDeletionRequest | null>(null);
+  const [deletionBusy, setDeletionBusy] = useState(false);
 
   const animationConfigs = useBottomSheetTimingConfigs({
     duration: 250,
     easing: Easing.out(Easing.exp),
   });
   const version = Constants.expoConfig?.version ?? "1.0.0";
+  const profileId = profile?.id;
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!profileId) return;
+      let active = true;
+
+      fetchPendingDeletionRequest(profileId)
+        .then((request) => {
+          if (active) setDeletionRequest(request);
+        })
+        .catch(() => {
+          if (active) setDeletionRequest(null);
+        });
+
+      return () => {
+        active = false;
+      };
+    }, [profileId]),
+  );
   const isAgent = profile?.role === "agent";
 
   const refresh = async () => {
@@ -67,6 +115,15 @@ export default function ProfileScreen() {
       await refreshProfile();
     } finally {
       setRefreshing(false);
+    }
+  };
+
+  const retryProfile = async () => {
+    setRetrying(true);
+    try {
+      await refreshProfile();
+    } finally {
+      setRetrying(false);
     }
   };
 
@@ -81,39 +138,109 @@ export default function ProfileScreen() {
     ]);
   };
 
-  const confirmDeleteAccount = async () => {
-    await Alert.alert(
-      "Delete account",
-      "This permanently removes your profile, listings, membership and payments. It cannot be undone.",
+  const submitDeletionRequest = async () => {
+    if (!profile || deletionBusy) return;
+    setDeletionBusy(true);
+    try {
+      const request = await requestAccountDeletion(profile.id);
+      setDeletionRequest(request);
+      Alert.alert(
+        "Request sent",
+        "A Haven admin will review your request before anything is removed.",
+      );
+    } catch (err) {
+      Alert.alert("Request failed", deletionErrorMessage(err));
+    } finally {
+      setDeletionBusy(false);
+    }
+  };
+
+  const confirmRequestDeletion = () => {
+    Alert.alert(
+      "Request account deletion?",
+      "Your account stays active until a Haven admin approves the request. If approved, your profile, listings, membership and payments are permanently removed.",
       [
         { text: "Cancel", style: "cancel" },
         {
-          text: "Delete",
+          text: "Send request",
+          onPress: () => void submitDeletionRequest(),
+        },
+      ],
+    );
+  };
+
+  const cancelDeletionRequest = async () => {
+    if (!deletionRequest || deletionBusy) return;
+    setDeletionBusy(true);
+    try {
+      await cancelAccountDeletionRequest(deletionRequest.id);
+      setDeletionRequest(null);
+      Alert.alert("Request cancelled", "Your deletion request was removed.");
+    } catch (err) {
+      Alert.alert("Could not cancel request", deletionErrorMessage(err));
+    } finally {
+      setDeletionBusy(false);
+    }
+  };
+
+  const confirmCancelDeletion = () => {
+    Alert.alert(
+      "Cancel deletion request?",
+      "Your account will stay active and no deletion will be processed.",
+      [
+        { text: "Keep request", style: "cancel" },
+        {
+          text: "Cancel request",
           style: "destructive",
-          onPress: async () => {
-            setDeleting(true);
-            try {
-              await supabase.functions.invoke("delete-account");
-              await signOut();
-              router.replace("/start");
-            } catch (err) {
-              setDeleting(false);
-              await Alert.alert(
-                "Delete failed",
-                err instanceof Error ? err.message : "Could not delete your account.",
-              );
-            }
-          },
+          onPress: () => void cancelDeletionRequest(),
         },
       ],
     );
   };
 
   if (!profile) {
+    if (!profileError) {
+      return (
+        <View style={styles.loading}>
+          <ActivityIndicator />
+        </View>
+      );
+    }
+
     return (
-      <View style={styles.loading}>
-        <ActivityIndicator />
-      </View>
+      <ScreenContainer
+        backgroundColor="#FFFFFF"
+        contentContainerStyle={styles.loadingContent}
+      >
+        <View style={styles.loadErrorCard}>
+          <View style={styles.loadErrorIcon}>
+            <HugeiconsIcon icon={Alert02Icon} size={24} color="#777777" />
+          </View>
+          <Text style={styles.loadErrorTitle}>Could not load your profile</Text>
+          <Text style={styles.loadErrorText}>{profileError}</Text>
+          <Pressable
+            style={({ pressed }) => [
+              styles.retryButton,
+              pressed && styles.pressed,
+            ]}
+            onPress={() => void retryProfile()}
+            disabled={retrying}
+          >
+            {retrying ? (
+              <ActivityIndicator size="small" color="#FFFFFF" />
+            ) : (
+              <Text style={styles.retryButtonText}>Try again</Text>
+            )}
+          </Pressable>
+          <Pressable
+            onPress={confirmSignOut}
+            style={styles.errorSignOut}
+            hitSlop={8}
+          >
+            <Text style={styles.errorSignOutText}>Sign out</Text>
+          </Pressable>
+        </View>
+      </ScreenContainer>
     );
   }
 
@@ -209,11 +336,7 @@ export default function ProfileScreen() {
               <ActionRow
                 icon={Building02Icon}
                 label="Properties"
-                hint={
-                  isAgent
-                    ? "Manage your listings"
-                    : "Become an agent and start listing"
-                }
+                hint="Manage your listings"
                 onPress={() => router.push("/properties" as never)}
               />
               <Divider />
@@ -224,7 +347,14 @@ export default function ProfileScreen() {
                 onPress={() => router.push("/agent/subscription" as never)}
               />
             </>
-          ) : null}
+          ) : (
+            <ActionRow
+              icon={CrownIcon}
+              label="Become an agent"
+              hint="Choose a membership plan to start listing"
+              onPress={() => router.push("/agent/subscription" as never)}
+            />
+          )}
 
           <Divider />
           <View style={styles.preferenceRow}>
@@ -261,19 +391,30 @@ export default function ProfileScreen() {
             hint={SUPPORT_EMAIL}
             onPress={() => openURL(`mailto:${SUPPORT_EMAIL}`)}
           />
+
+          <Divider />
+
+          <ActionRow
+            icon={Alert02Icon}
+            label={
+              deletionRequest
+                ? "Account deletion pending"
+                : "Request account deletion"
+            }
+            hint={
+              deletionBusy
+                ? "Please wait…"
+                : deletionRequest
+                  ? "Waiting for admin approval - tap to cancel"
+                  : "An admin must approve before removal"
+            }
+            onPress={
+              deletionRequest ? confirmCancelDeletion : confirmRequestDeletion
+            }
+            disabled={deletionBusy}
+          />
         </View>
       </View>
-
-      <Pressable
-        style={({ pressed }) => [styles.dangerRow, pressed && styles.pressed]}
-        onPress={confirmDeleteAccount}
-        disabled={deleting}
-      >
-        <HugeiconsIcon icon={Alert02Icon} size={18} color="#E5484D" />
-        <Text style={styles.dangerText}>
-          {deleting ? "Deleting…" : "Delete account"}
-        </Text>
-      </Pressable>
 
       <Pressable
         style={({ pressed }) => [styles.signOut, pressed && styles.pressed]}
@@ -329,16 +470,23 @@ function ActionRow({
   label,
   hint,
   onPress,
+  disabled = false,
 }: {
   icon: typeof HelpCircleIcon;
   label: string;
   hint: string;
   onPress: () => void;
+  disabled?: boolean;
 }) {
   return (
     <Pressable
       onPress={onPress}
-      style={({ pressed }) => [styles.row, pressed && styles.pressed]}
+      disabled={disabled}
+      style={({ pressed }) => [
+        styles.row,
+        pressed && styles.pressed,
+        disabled && styles.rowDisabled,
+      ]}
     >
       <View style={styles.iconContainer}>
         <HugeiconsIcon icon={icon} size={20} color="#777777" />
@@ -356,6 +504,67 @@ function ActionRow({
 
 const styles = StyleSheet.create({
   loading: { flex: 1, alignItems: "center", justifyContent: "center" },
+  rowDisabled: { opacity: 0.55 },
+  loadingContent: {
+    flexGrow: 1,
+    justifyContent: "center",
+    paddingHorizontal: 24,
+    paddingVertical: 40,
+  },
+  loadErrorCard: {
+    alignItems: "center",
+    gap: 10,
+    padding: 24,
+    borderRadius: 24,
+    borderWidth: 1,
+    borderColor: "#EEEEEE",
+    backgroundColor: "#FFFFFF",
+  },
+  loadErrorIcon: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "#F2F2F2",
+  },
+  loadErrorTitle: {
+    fontFamily: Fonts.bold,
+    fontSize: 17,
+    color: "#111111",
+    textAlign: "center",
+  },
+  loadErrorText: {
+    fontFamily: Fonts.regular,
+    fontSize: 13,
+    lineHeight: 19,
+    color: "#777777",
+    textAlign: "center",
+  },
+  retryButton: {
+    marginTop: 6,
+    height: 44,
+    minWidth: 140,
+    paddingHorizontal: 20,
+    borderRadius: 22,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: accentColour,
+  },
+  retryButtonText: {
+    fontFamily: Fonts.semiBold,
+    fontSize: 13,
+    color: "#FFFFFF",
+  },
+  errorSignOut: {
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+  },
+  errorSignOutText: {
+    fontFamily: Fonts.semiBold,
+    fontSize: 13,
+    color: "#E5484D",
+  },
   content: {
     width: "100%",
     maxWidth: 640,
@@ -499,23 +708,6 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
-  },
-  dangerRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-    minHeight: 52,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: "#F2DCDB",
-    backgroundColor: "#FDF6F6",
-    marginTop: 4,
-  },
-  dangerText: {
-    fontFamily: Fonts.semiBold,
-    fontSize: 14,
-    color: "#C0392B",
   },
   signOut: {
     flexDirection: "row",

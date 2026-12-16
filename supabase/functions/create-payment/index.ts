@@ -1,4 +1,3 @@
-
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 const corsHeaders = {
@@ -14,21 +13,25 @@ const jsonResponse = (data: unknown, status = 200) =>
     headers: {
       ...corsHeaders,
       "Content-Type": "application/json",
+      "Cache-Control": "no-store",
     },
   });
 
-const RATE_LIMIT_MS = 60_000; // max one new checkout per user per minute
-const REUSE_WINDOW_MS = 10 * 60 * 1000; // reuse a pending checkout for 10 min
+const RATE_LIMIT_MS = 60_000;
 
 const getSecretKey = () => {
   const keys = Deno.env.get("SUPABASE_SECRET_KEYS");
+
   if (keys) return JSON.parse(keys).default;
+
   return Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
 };
 
 const getPublishableKey = () => {
   const keys = Deno.env.get("SUPABASE_PUBLISHABLE_KEYS");
+
   if (keys) return JSON.parse(keys).default;
+
   return Deno.env.get("SUPABASE_ANON_KEY");
 };
 
@@ -38,7 +41,7 @@ Deno.serve(async (req) => {
   }
 
   if (req.method !== "POST") {
-    return jsonResponse({ error: "Method not allowed" }, 405);
+    return jsonResponse({ error: "Method not allowed." }, 405);
   }
 
   try {
@@ -56,8 +59,10 @@ Deno.serve(async (req) => {
       throw new Error("Payment service is not configured.");
     }
 
+    // Flutterwave returns the browser to this endpoint.
+    // verify-payment verifies the transaction and redirects to the website.
     const redirectUrl = new URL(
-      "/functions/v1/verify-payment?format=json",
+      "/functions/v1/verify-payment",
       supabaseUrl,
     ).toString();
 
@@ -67,7 +72,7 @@ Deno.serve(async (req) => {
       return jsonResponse({ error: "Authentication required." }, 401);
     }
 
-    const token = authorization.replace("Bearer ", "");
+    const token = authorization.slice(7);
 
     const supabaseAuth = createClient(supabaseUrl, publishableKey, {
       auth: {
@@ -112,20 +117,13 @@ Deno.serve(async (req) => {
       .single();
 
     if (planError || !plan) {
-      return jsonResponse(
-        { error: "Subscription plan not found." },
-        404,
-      );
+      return jsonResponse({ error: "Subscription plan not found." }, 404);
     }
 
     const amount = Number(plan.price_ngn);
     const currency = String(plan.currency).toUpperCase();
 
-    if (
-      !Number.isSafeInteger(amount) ||
-      amount <= 0 ||
-      currency !== "NGN"
-    ) {
+    if (!Number.isSafeInteger(amount) || amount <= 0 || currency !== "NGN") {
       return jsonResponse(
         { error: "Invalid subscription pricing configuration." },
         400,
@@ -139,47 +137,36 @@ Deno.serve(async (req) => {
       );
     }
 
-    // --- Rate limit: one new checkout per user per minute ---
-    const now = new Date().toISOString();
+    // Prevent multiple pending checkouts within one minute.
     const minuteAgo = new Date(Date.now() - RATE_LIMIT_MS).toISOString();
-    const { data: recent } = await supabaseAdmin
-      .from("subscription_payments")
-      .select("id")
-      .eq("user_id", user.id)
-      .gte("created_at", minuteAgo)
-      .maybeSingle();
 
-    if (recent) {
-      return jsonResponse(
-        { error: "A payment was started recently. Please try again shortly." },
-        429,
-      );
-    }
-
-    // --- Idempotency: reuse an existing pending checkout (<10 min old) ---
-    const tenMinAgo = new Date(Date.now() - REUSE_WINDOW_MS).toISOString();
-    const { data: existing } = await supabaseAdmin
+    const { data: recent, error: recentError } = await supabaseAdmin
       .from("subscription_payments")
-      .select("id, tx_ref, checkout_url, status, amount, currency, created_at")
+      .select("id, tx_ref")
       .eq("user_id", user.id)
-      .eq("plan_id", plan.id)
       .eq("status", "pending")
-      .gte("created_at", tenMinAgo)
+      .gte("created_at", minuteAgo)
       .order("created_at", { ascending: false })
       .limit(1)
       .maybeSingle();
 
-    if (existing?.checkout_url) {
-      return jsonResponse({
-        success: true,
-        checkoutUrl: existing.checkout_url,
-        txRef: existing.tx_ref,
-        amount: existing.amount,
-        currency: existing.currency,
-        reused: true,
-      });
+    if (recentError) {
+      console.error("Recent payment lookup failed:", recentError);
+      throw new Error("Could not check recent payment attempts.");
     }
 
+    if (recent) {
+      return jsonResponse(
+        {
+          error:
+            "A payment is already being processed. Please wait before trying again.",
+          txRef: recent.tx_ref,
+        },
+        429,
+      );
+    }
+
+    // Generate a fresh transaction reference for every new checkout.
     const txRef = `FUTO_${crypto.randomUUID()}`;
 
     const { error: insertError } = await supabaseAdmin
@@ -203,10 +190,7 @@ Deno.serve(async (req) => {
       user.user_metadata?.name ||
       user.email.split("@")[0];
 
-    const customerPhone =
-      user.phone ||
-      user.user_metadata?.phone ||
-      undefined;
+    const customerPhone = user.phone || user.user_metadata?.phone || undefined;
 
     const flutterwaveResponse = await fetch(
       "https://api.flutterwave.com/v3/payments",
@@ -232,7 +216,7 @@ Deno.serve(async (req) => {
             description: plan.name,
           },
         }),
-      }
+      },
     );
 
     const flutterwaveData = await flutterwaveResponse.json();

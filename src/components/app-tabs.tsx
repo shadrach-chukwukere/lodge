@@ -7,18 +7,22 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import { BlurView } from "expo-blur";
 import { Tabs, router } from "expo-router";
-import { useEffect } from "react";
+import { useCallback, useEffect } from "react";
 import {
+  Easing as NativeEasing,
   Platform,
   Pressable,
   StyleSheet,
   View,
   useWindowDimensions,
 } from "react-native";
+import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, {
   Easing,
+  runOnJS,
   useAnimatedStyle,
   useSharedValue,
+  withSpring,
   withTiming,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -48,22 +52,71 @@ function FloatingTabBar({ state }: any) {
   const itemHeight = BAR_HEIGHT - (PADDING + BORDER) * 2;
 
   const routeName = state.routes[state.index]?.name ?? "";
+
   const activeIndex = TABS.findIndex(
     (tab) => routeName === tab.name || routeName === `${tab.name}/index`,
   );
+
   const safeIndex = Math.max(activeIndex, 0);
 
   const translateX = useSharedValue(safeIndex * itemWidth);
+  const dragStartX = useSharedValue(0);
+  const isDragging = useSharedValue(false);
+
+  const selectTab = useCallback((index: number) => {
+    const tab = TABS[index];
+
+    if (tab) router.navigate(tab.href as any);
+  }, []);
 
   useEffect(() => {
-    translateX.value = withTiming(safeIndex * itemWidth, {
-      duration: 280,
-      easing: Easing.out(Easing.cubic),
+    if (!isDragging.get()) {
+      translateX.set(
+        withTiming(safeIndex * itemWidth, {
+          duration: 180,
+          easing: Easing.out(Easing.cubic),
+        }),
+      );
+    }
+  }, [safeIndex, itemWidth, translateX, isDragging]);
+
+  const panGesture = Gesture.Pan()
+    .activeOffsetX([-8, 8])
+    .failOffsetY([-12, 12])
+    .onStart(() => {
+      isDragging.set(true);
+      dragStartX.set(translateX.get());
+    })
+    .onUpdate((event) => {
+      const maxX = (TABS.length - 1) * itemWidth;
+
+      translateX.set(
+        Math.max(0, Math.min(maxX, dragStartX.get() + event.translationX)),
+      );
+    })
+    .onEnd(() => {
+      const index = Math.max(
+        0,
+        Math.min(TABS.length - 1, Math.round(translateX.get() / itemWidth)),
+      );
+
+      translateX.set(
+        withSpring(index * itemWidth, {
+          damping: 22,
+          stiffness: 240,
+          mass: 0.8,
+        }),
+      );
+
+      isDragging.set(false);
+      runOnJS(selectTab)(index);
+    })
+    .onFinalize(() => {
+      isDragging.set(false);
     });
-  }, [safeIndex, itemWidth, translateX]);
 
   const indicatorStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: translateX.value }],
+    transform: [{ translateX: translateX.get() }],
   }));
 
   return (
@@ -71,17 +124,17 @@ function FloatingTabBar({ state }: any) {
       pointerEvents="box-none"
       style={[styles.wrapper, { bottom: Math.max(insets.bottom, 10) + 8 }]}
     >
-      <View style={[styles.shadow, { width: barWidth }]}>
-        <View style={styles.bar}>
-          {Platform.OS === "ios" && (
-            <BlurView
-              intensity={50}
-              tint="light"
-              style={StyleSheet.absoluteFill}
-            />
-          )}
+      <GestureDetector gesture={panGesture}>
+        <View style={[styles.shadow, { width: barWidth }]}>
+          <View style={styles.bar}>
+            {Platform.OS === "ios" && (
+              <BlurView
+                intensity={50}
+                tint="light"
+                style={StyleSheet.absoluteFill}
+              />
+            )}
 
-          {activeIndex >= 0 && (
             <Animated.View
               pointerEvents="none"
               style={[
@@ -94,46 +147,68 @@ function FloatingTabBar({ state }: any) {
                 indicatorStyle,
               ]}
             />
-          )}
 
-          {TABS.map((tab, index) => {
-            const focused = index === activeIndex;
+            {TABS.map((tab, index) => {
+              const focused = index === activeIndex;
 
-            return (
-              <Pressable
-                key={tab.name}
-                onPress={() => {
-                  if (!focused) router.navigate(tab.href as any);
-                }}
-                accessibilityRole="tab"
-                accessibilityLabel={tab.label}
-                accessibilityState={{ selected: focused }}
-                style={({ pressed }) => [
-                  styles.item,
-                  { width: itemWidth, height: itemHeight },
-                  pressed && styles.pressed,
-                ]}
-              >
-                <HugeiconsIcon
-                  icon={tab.icon}
-                  size={22}
-                  color={focused ? "#FFFFFF" : "#333333"}
-                  strokeWidth={focused ? 2.2 : 1.8}
-                />
-              </Pressable>
-            );
-          })}
+              return (
+                <Pressable
+                  key={tab.name}
+                  onPress={() => selectTab(index)}
+                  accessibilityRole="tab"
+                  accessibilityLabel={tab.label}
+                  accessibilityState={{ selected: focused }}
+                  style={({ pressed }) => [
+                    styles.item,
+                    { width: itemWidth, height: itemHeight },
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <HugeiconsIcon
+                    icon={tab.icon}
+                    size={22}
+                    color={focused ? "#FFFFFF" : "#333333"}
+                    strokeWidth={focused ? 2.2 : 1.8}
+                  />
+                </Pressable>
+              );
+            })}
+          </View>
         </View>
-      </View>
+      </GestureDetector>
     </View>
   );
 }
 
 export default function AppTabs() {
+  const { width } = useWindowDimensions();
+
   return (
     <Tabs
       tabBar={(props) => <FloatingTabBar {...props} />}
-      screenOptions={{ headerShown: false, animation: "fade" }}
+      screenOptions={{
+        headerShown: false,
+        animation: "shift",
+        transitionSpec: {
+          animation: "timing",
+          config: {
+            duration: 100,
+            easing: NativeEasing.inOut(NativeEasing.cubic),
+          },
+        },
+        sceneStyleInterpolator: ({ current }) => ({
+          sceneStyle: {
+            transform: [
+              {
+                translateX: current.progress.interpolate({
+                  inputRange: [-1, 0, 1],
+                  outputRange: [-width, 0, width],
+                }),
+              },
+            ],
+          },
+        }),
+      }}
     >
       <Tabs.Screen name="index" />
       <Tabs.Screen name="search" />
@@ -144,7 +219,12 @@ export default function AppTabs() {
 }
 
 const styles = StyleSheet.create({
-  wrapper: { position: "absolute", left: 0, right: 0, alignItems: "center" },
+  wrapper: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    alignItems: "center",
+  },
   shadow: {
     borderRadius: BAR_HEIGHT / 2,
     boxShadow: "0px 8px 24px rgba(0,0,0,0.18)",
@@ -169,6 +249,11 @@ const styles = StyleSheet.create({
     left: PADDING,
     backgroundColor: "rgba(15,15,18,0.9)",
   },
-  item: { alignItems: "center", justifyContent: "center" },
-  pressed: { opacity: 0.6 },
+  item: {
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  pressed: {
+    opacity: 0.6,
+  },
 });

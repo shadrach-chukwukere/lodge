@@ -6,11 +6,12 @@ import { RealtimeSync } from "@/lib/realtime";
 import { BottomSheetModalProvider } from "@gorhom/bottom-sheet";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { useFonts } from "expo-font";
+import * as Notifications from "expo-notifications";
 import { Stack } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import * as Updates from "expo-updates";
 import { useEffect } from "react";
-import { StyleSheet, View } from "react-native";
+import { AppState, StyleSheet, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
@@ -18,16 +19,40 @@ SplashScreen.preventAutoHideAsync().catch(() => {});
 
 function PushSync() {
   const { profile } = useAuth();
+  const userId = profile?.push_enabled ? profile.id : undefined;
 
   useEffect(() => {
-    if (!profile?.push_enabled) return;
+    if (!userId) return;
 
-    void registerPushToken(profile.id, { requestPermission: true }).then(
-      (result) => {
-        if (!result.ok) console.warn("[push]", result.reason);
-      },
-    );
-  }, [profile?.id, profile?.push_enabled]);
+    const sync = (devicePushToken?: Notifications.DevicePushToken) => {
+      void registerPushToken(
+        userId,
+        devicePushToken ? { devicePushToken } : undefined,
+      ).then((result) => {
+        if (!result.ok && !result.permissionDenied) {
+          console.warn("[push]", result.reason);
+        }
+      });
+    };
+
+    sync();
+    let tokenSubscription:
+      | ReturnType<typeof Notifications.addPushTokenListener>
+      | undefined;
+    try {
+      tokenSubscription = Notifications.addPushTokenListener(sync);
+    } catch {
+      // Some environments (e.g. Expo Go) do not support token rotation events.
+    }
+    const appStateSubscription = AppState.addEventListener("change", (next) => {
+      if (next === "active") sync();
+    });
+
+    return () => {
+      tokenSubscription?.remove();
+      appStateSubscription.remove();
+    };
+  }, [userId]);
 
   return null;
 }

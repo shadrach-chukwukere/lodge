@@ -7,20 +7,11 @@
     "owner": "chispecial1",
     "icon": "./assets/images/icon.png",
     "scheme": "haven",
-    "userInterfaceStyle": "automatic",
+    "userInterfaceStyle": "light",
     "ios": {
       "bundleIdentifier": "com.haven.app",
       "supportsTablet": true,
-      "associatedDomains": ["applinks:haven-app-eight.vercel.app"],
-      "infoPlist": {
-        "CFBundleURLTypes": [
-          {
-            "CFBundleURLSchemes": [
-              "com.googleusercontent.apps.543745215218-uiou84rr3u8pfmueuuubeu8jvkumd72l"
-            ]
-          }
-        ]
-      }
+      "associatedDomains": ["applinks:haven-app-eight.vercel.app"]
     },
     "android": {
       "package": "com.haven.app",
@@ -39,13 +30,17 @@
               "scheme": "https",
               "host": "haven-app-eight.vercel.app",
               "pathPrefix": "/payment"
+            },
+            {
+              "scheme": "https",
+              "host": "haven-app-eight.vercel.app",
+              "pathPrefix": "/agent/subscription"
             }
           ],
           "category": ["BROWSABLE", "DEFAULT"]
         }
       ],
-      "predictiveBackGestureEnabled": true,
-      "permissions": ["android.permission.RECORD_AUDIO"]
+      "predictiveBackGestureEnabled": false
     },
     "web": {
       "output": "server",
@@ -53,22 +48,13 @@
     },
     "plugins": [
       "expo-status-bar",
-      [
-        "expo-build-properties",
-        {
-          "android": {
-            "enableMinifyInReleaseBuilds": true,
-            "enableShrinkResourcesInReleaseBuilds": true,
-            "enableBundleCompression": true,
-            "enablePngCrunchInReleaseBuilds": true
-          }
-        }
-      ],
+      ["expo-build-properties"],
       "expo-web-browser",
       [
         "expo-image-picker",
         {
           "photosPermission": "Allow $(PRODUCT_NAME) to access your photos and videos",
+          "microphonePermission": false,
           "colors": {
             "cropToolbarColor": "#000000"
           },

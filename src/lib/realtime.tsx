@@ -25,9 +25,10 @@ type ChangePayload = {
 export function RealtimeSync() {
   const queryClient = useQueryClient();
   const { session } = useAuth();
+  const userId = session?.user.id;
 
   useEffect(() => {
-    if (!session) return;
+    if (!userId) return;
 
     const invalidateLists = () => {
       void queryClient.invalidateQueries({ queryKey: ["lodges"] });
@@ -101,7 +102,7 @@ export function RealtimeSync() {
     };
 
     const channel = supabase
-      .channel(`properties-changes-${session.user.id}`)
+      .channel(`properties-changes-${userId}`)
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "lodges" },
@@ -117,7 +118,7 @@ export function RealtimeSync() {
     return () => {
       void supabase.removeChannel(channel);
     };
-  }, [queryClient, session]);
+  }, [queryClient, userId]);
 
   return null;
 }

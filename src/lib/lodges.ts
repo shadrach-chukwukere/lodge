@@ -151,8 +151,9 @@ export async function fetchLodges(
     .select(LODGE_FIELDS)
     .eq("is_published", true);
 
-  // Exclude the current user's own lodges from public browsing.
-  if (user) {
+  // Exclude the current user's own lodges from public browsing. When viewing
+  // a specific agent's listings, include everything that agent published.
+  if (user && !filters.agentId) {
     request = request.neq("agent_id", user.id);
   }
 
@@ -202,11 +203,19 @@ export async function fetchLodges(
 }
 
 export async function fetchLodge(id: string) {
-  const { data, error } = await supabase
-    .from("lodges")
-    .select(LODGE_FIELDS)
-    .eq("id", id)
-    .maybeSingle();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  let request = supabase.from("lodges").select(LODGE_FIELDS).eq("id", id);
+
+  if (user) {
+    request = request.or(`is_published.eq.true,agent_id.eq.${user.id}`);
+  } else {
+    request = request.eq("is_published", true);
+  }
+
+  const { data, error } = await request.maybeSingle();
 
   if (error) throw error;
   return data ? mapLodge(data as unknown as LodgeRow) : null;
@@ -300,7 +309,10 @@ async function removeStoredMedia(media: LodgeMedia[]) {
     .filter((path): path is string => Boolean(path));
 
   if (paths.length === 0) return;
-  await supabase.storage.from("lodge-media").remove(paths);
+  const { error } = await supabase.storage.from("lodge-media").remove(paths);
+  if (error) {
+    console.warn("[lodges] Could not remove stored media", error.message);
+  }
 }
 
 async function uploadMedia(
@@ -315,29 +327,38 @@ async function uploadMedia(
     url: string;
     position: number;
   }[] = [];
+  const uploadedPaths: string[] = [];
 
-  for (const [index, file] of files.entries()) {
-    const path = `${userId}/${lodgeId}/${Date.now()}-${index}.${extFromFile(file)}`;
-    const buffer = await file.file.arrayBuffer();
-    const { error } = await supabase.storage
-      .from("lodge-media")
-      .upload(path, buffer, {
-        contentType: file.mimeType,
-        upsert: false,
+  try {
+    for (const [index, file] of files.entries()) {
+      const path = `${userId}/${lodgeId}/${Date.now()}-${index}.${extFromFile(file)}`;
+      const buffer = await file.file.arrayBuffer();
+      const { error } = await supabase.storage
+        .from("lodge-media")
+        .upload(path, buffer, {
+          contentType: file.mimeType,
+          upsert: false,
+        });
+
+      if (error) throw error;
+      uploadedPaths.push(path);
+
+      const { data } = supabase.storage.from("lodge-media").getPublicUrl(path);
+      rows.push({
+        lodge_id: lodgeId,
+        kind: file.mediaType,
+        url: data.publicUrl,
+        position: startPosition + index,
       });
-
-    if (error) throw error;
-
-    const { data } = supabase.storage.from("lodge-media").getPublicUrl(path);
-    rows.push({
-      lodge_id: lodgeId,
-      kind: file.mediaType,
-      url: data.publicUrl,
-      position: startPosition + index,
-    });
+    }
+  } catch (error) {
+    if (uploadedPaths.length > 0) {
+      await supabase.storage.from("lodge-media").remove(uploadedPaths);
+    }
+    throw error;
   }
 
-  return rows;
+  return { rows, paths: uploadedPaths };
 }
 
 async function syncMedia({
@@ -351,29 +372,72 @@ async function syncMedia({
   newFiles: SelectedMedia[];
   removedMedia: LodgeMedia[];
 }) {
+  let uploadedPaths: string[] = [];
+  let uploadedUrls: string[] = [];
+
+  if (newFiles.length > 0) {
+    const { data: last } = await supabase
+      .from("lodge_media")
+      .select("position")
+      .eq("lodge_id", lodgeId)
+      .order("position", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    const startPosition =
+      ((last as { position?: number } | null)?.position ?? -1) + 1;
+    const { rows, paths } = await uploadMedia(
+      userId,
+      lodgeId,
+      newFiles,
+      startPosition,
+    );
+
+    const { error } = await supabase.from("lodge_media").insert(rows);
+    if (error) {
+      if (paths.length > 0) {
+        await supabase.storage.from("lodge-media").remove(paths);
+      }
+      throw error;
+    }
+
+    uploadedPaths = paths;
+    uploadedUrls = rows.map((row) => row.url);
+  }
+
   if (removedMedia.length > 0) {
     const ids = removedMedia.map((item) => item.id);
     const { error } = await supabase.from("lodge_media").delete().in("id", ids);
-    if (error) throw error;
+    if (error) {
+      // Roll back newly added media so the listing keeps its previous media.
+      if (uploadedUrls.length > 0) {
+        const { error: rollbackError } = await supabase
+          .from("lodge_media")
+          .delete()
+          .eq("lodge_id", lodgeId)
+          .in("url", uploadedUrls);
+        if (rollbackError) {
+          console.warn(
+            "[lodges] Could not roll back new media",
+            rollbackError.message,
+          );
+        }
+      }
+      if (uploadedPaths.length > 0) {
+        const { error: storageError } = await supabase.storage
+          .from("lodge-media")
+          .remove(uploadedPaths);
+        if (storageError) {
+          console.warn(
+            "[lodges] Could not roll back uploaded media",
+            storageError.message,
+          );
+        }
+      }
+      throw error;
+    }
     await removeStoredMedia(removedMedia);
   }
-
-  if (newFiles.length === 0) return;
-
-  const { data: last } = await supabase
-    .from("lodge_media")
-    .select("position")
-    .eq("lodge_id", lodgeId)
-    .order("position", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-
-  const startPosition =
-    ((last as { position?: number } | null)?.position ?? -1) + 1;
-  const rows = await uploadMedia(userId, lodgeId, newFiles, startPosition);
-
-  const { error } = await supabase.from("lodge_media").insert(rows);
-  if (error) throw error;
 }
 
 export async function saveLodge({
@@ -389,21 +453,40 @@ export async function saveLodge({
   newFiles?: SelectedMedia[];
   removedMedia?: LodgeMedia[];
 }) {
+  const isNew = !lodgeId;
   const id = lodgeId ?? (await createLodge(userId, values));
 
-  if (lodgeId) {
-    await updateLodge(lodgeId, values);
-  }
+  try {
+    if (lodgeId) {
+      await updateLodge(lodgeId, values);
+    }
 
-  await syncMedia({ userId, lodgeId: id, newFiles, removedMedia });
-  return id;
+    await syncMedia({ userId, lodgeId: id, newFiles, removedMedia });
+    return id;
+  } catch (error) {
+    if (isNew) {
+      const { error: rollbackError } = await supabase
+        .from("lodges")
+        .delete()
+        .eq("id", id);
+      if (rollbackError) {
+        console.warn(
+          "[lodges] Could not roll back unsaved lodge",
+          rollbackError.message,
+        );
+      }
+    }
+    throw error;
+  }
 }
 
 export async function deleteLodge(lodge: Lodge) {
-  await removeStoredMedia(lodge.media);
-
   const { error } = await supabase.from("lodges").delete().eq("id", lodge.id);
   if (error) throw error;
+
+  // Remove files after the row so a failed delete never leaves a live
+  // listing pointing at missing media.
+  await removeStoredMedia(lodge.media);
 }
 
 export async function reportLodge(

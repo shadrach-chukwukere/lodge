@@ -1,5 +1,6 @@
 import { accentColour } from "@/constants/color";
 import { Fonts } from "@/constants/fonts";
+import { useAuth } from "@/lib/auth";
 import {
   fetchMyAgentEntitlement,
   reconcileExpiredEntitlement,
@@ -7,6 +8,7 @@ import {
 } from "@/lib/entitlements";
 import { supabase } from "@/lib/supabase";
 import {
+  Alert02Icon,
   ArrowLeft01Icon,
   ArrowUpRight01Icon,
   Building02Icon,
@@ -48,10 +50,16 @@ type PendingPayment = {
   txRef: string;
   planId: string;
   createdAt: number;
+  userId?: string;
 };
 
 const SUPPORT_EMAIL = "support@haven.app";
 const PENDING_PAYMENT_KEY = "haven_pending_payment";
+const PENDING_PAYMENT_TTL_MS = 2 * 60 * 60 * 1000;
+const VERIFY_TIMEOUT_MS = 20_000;
+const TX_REF_PATTERN = /^FUTO_[0-9a-f-]{36}$/i;
+// Must match the deep link used by the website's /payment/return page.
+const PAYMENT_RETURN_URL = "haven://agent/subscription";
 
 const formatPrice = (amount: number) =>
   new Intl.NumberFormat("en-NG", {
@@ -66,9 +74,37 @@ async function getPendingPayment(): Promise<PendingPayment | null> {
   try {
     const raw = await AsyncStorage.getItem(PENDING_PAYMENT_KEY);
     if (!raw) return null;
-    return JSON.parse(raw) as PendingPayment;
+
+    const parsed = JSON.parse(raw) as Partial<PendingPayment> | null;
+
+    if (
+      !parsed ||
+      typeof parsed.txRef !== "string" ||
+      typeof parsed.createdAt !== "number" ||
+      Date.now() - parsed.createdAt > PENDING_PAYMENT_TTL_MS
+    ) {
+      await AsyncStorage.removeItem(PENDING_PAYMENT_KEY).catch(() => {});
+      return null;
+    }
+
+    return {
+      txRef: parsed.txRef,
+      planId: typeof parsed.planId === "string" ? parsed.planId : "",
+      createdAt: parsed.createdAt,
+      userId: typeof parsed.userId === "string" ? parsed.userId : undefined,
+    };
   } catch {
+    await AsyncStorage.removeItem(PENDING_PAYMENT_KEY).catch(() => {});
     return null;
+  }
+}
+
+async function clearPendingIfMatch(txRef: string) {
+  try {
+    const pending = await getPendingPayment();
+    if (pending?.txRef === txRef) await setPendingPayment(null);
+  } catch {
+    // Storage failures must not block the payment flow.
   }
 }
 
@@ -84,13 +120,15 @@ async function setPendingPayment(payment: PendingPayment | null) {
   }
 }
 
-type PaymentStatus = "idle" | "checking" | "success" | "failed" | "cancelled" | "pending";
+type PaymentStatus = "idle" | "checking" | "success" | "failed" | "pending";
 
 export default function SubscriptionScreen() {
   const params = useLocalSearchParams<{
     payment?: string;
     tx_ref?: string;
   }>();
+  const { session, refreshProfile } = useAuth();
+  const currentUserId = session?.user.id;
   const [plan, setPlan] = useState<SubscriptionPlan | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -98,7 +136,9 @@ export default function SubscriptionScreen() {
   const [error, setError] = useState("");
   const [entitlement, setEntitlement] = useState<AgentEntitlement | null>(null);
   const [paymentStatus, setPaymentStatus] = useState<PaymentStatus>("idle");
+  const [activeTxRef, setActiveTxRef] = useState<string | null>(null);
   const appState = useRef(AppState.currentState);
+  const verifyingRef = useRef<string | null>(null);
 
   const fetchPlan = useCallback(async () => {
     setError("");
@@ -109,11 +149,12 @@ export default function SubscriptionScreen() {
       .select(
         "id, name, price_ngn, currency, billing_period, description, features",
       )
-      .eq("name", "Normal Plan")
       .eq("is_active", true)
-      .single();
+      .order("price_ngn", { ascending: true })
+      .limit(1)
+      .maybeSingle();
 
-    if (fetchError) {
+    if (fetchError || !data) {
       setPlan(null);
       setError("Unable to load the subscription plan. Please try again.");
       return;
@@ -134,38 +175,89 @@ export default function SubscriptionScreen() {
    */
   const verifyPayment = useCallback(
     async (txRef: string) => {
-      if (!supabaseUrl) return;
+      if (!supabaseUrl) {
+        setPaymentStatus("failed");
+        return;
+      }
+
+      if (verifyingRef.current === txRef) return;
+      verifyingRef.current = txRef;
+      setActiveTxRef(txRef);
       setPaymentStatus("checking");
+
       try {
-        const res = await fetch(
-          `${supabaseUrl}/functions/v1/verify-payment?format=json&tx_ref=${encodeURIComponent(
-            txRef,
-          )}`,
-          { headers: { Accept: "application/json" } },
+        const controller = new AbortController();
+        const timeoutId = setTimeout(
+          () => controller.abort(),
+          VERIFY_TIMEOUT_MS,
         );
+
+        let res;
+        try {
+          res = await fetch(
+            `${supabaseUrl}/functions/v1/verify-payment?format=json&tx_ref=${encodeURIComponent(
+              txRef,
+            )}`,
+            {
+              headers: { Accept: "application/json" },
+              signal: controller.signal,
+            },
+          );
+        } catch {
+          // Network error or timeout: keep the payment retryable.
+          setPaymentStatus("pending");
+          return;
+        } finally {
+          clearTimeout(timeoutId);
+        }
+
+        if (res.status === 429 || res.status >= 500) {
+          // Rate limits and server-side verification failures are transient.
+          setPaymentStatus("pending");
+          return;
+        }
+
         if (!res.ok) {
+          await clearPendingIfMatch(txRef);
+          setActiveTxRef(null);
           setPaymentStatus("failed");
           return;
         }
-        const body = await res.json();
+
+        const body = (await res.json().catch(() => null)) as {
+          verified?: boolean;
+          rateLimited?: boolean;
+          status?: string;
+          payment?: { status?: string };
+        } | null;
+
+        if (!body) {
+          setPaymentStatus("pending");
+          return;
+        }
+
         if (body.verified) {
           await setPendingPayment(null);
+          setActiveTxRef(null);
           setPaymentStatus("success");
-          await fetchPlan();
-        } else if (
-          body.rateLimited ||
-          body.status === "pending" ||
-          body.payment?.status === "pending"
-        ) {
-          setPaymentStatus("pending");
-        } else {
-          setPaymentStatus("failed");
+          await Promise.all([fetchPlan(), refreshProfile()]);
+          return;
         }
-      } catch {
-        setPaymentStatus("failed");
+
+        const status = body.status ?? body.payment?.status;
+
+        if (status === "failed" || status === "cancelled") {
+          await clearPendingIfMatch(txRef);
+          setActiveTxRef(null);
+          setPaymentStatus("failed");
+        } else {
+          setPaymentStatus("pending");
+        }
+      } finally {
+        if (verifyingRef.current === txRef) verifyingRef.current = null;
       }
     },
-    [fetchPlan],
+    [fetchPlan, refreshProfile],
   );
 
   useEffect(() => {
@@ -175,42 +267,73 @@ export default function SubscriptionScreen() {
 
       // Resume any in-flight payment when the screen mounts (covers the case
       // where the app was killed or backgrounded while OPay/the bank was open).
-      const pending = await getPendingPayment();
-      if (pending) {
-        void verifyPayment(pending.txRef);
-      } else if (params.tx_ref) {
-        void verifyPayment(params.tx_ref);
+      // A fresh deep link takes priority over an older stored pending payment.
+      const stored = await getPendingPayment();
+      const storedForUser =
+        stored &&
+        (stored.userId === undefined ||
+          currentUserId === undefined ||
+          stored.userId === currentUserId)
+          ? stored
+          : null;
+
+      if (stored && !storedForUser) {
+        await setPendingPayment(null);
+      }
+
+      const deepLinkTxRef =
+        typeof params.tx_ref === "string" ? params.tx_ref : undefined;
+
+      if (deepLinkTxRef) {
+        if (!storedForUser || storedForUser.txRef !== deepLinkTxRef) {
+          await setPendingPayment({
+            txRef: deepLinkTxRef,
+            planId: storedForUser?.planId ?? "",
+            createdAt: Date.now(),
+            userId: currentUserId,
+          });
+        }
+        void verifyPayment(deepLinkTxRef);
+      } else if (storedForUser) {
+        void verifyPayment(storedForUser.txRef);
       }
     };
     void load();
-  }, [fetchPlan, verifyPayment, params.tx_ref]);
+  }, [currentUserId, fetchPlan, verifyPayment, params.tx_ref]);
 
   // Re-check a pending payment whenever the app returns to the foreground.
   useEffect(() => {
     const subscription = AppState.addEventListener("change", (next) => {
       if (appState.current !== "active" && next === "active") {
-        const pending = getPendingPayment();
-        void pending.then((p) => p && verifyPayment(p.txRef));
+        if (activeTxRef && verifyingRef.current !== activeTxRef) {
+          void verifyPayment(activeTxRef);
+        }
       }
       appState.current = next;
     });
     return () => subscription.remove();
-  }, [verifyPayment]);
+  }, [activeTxRef, verifyPayment]);
 
   // Deep-link return (haven://agent/subscription?payment=...&tx_ref=...).
   useEffect(() => {
     const subscription = Linking.addEventListener("url", ({ url }) => {
       try {
         const parsed = Linking.parse(url);
-        if (parsed?.queryParams?.tx_ref) {
-          void verifyPayment(parsed.queryParams.tx_ref as string);
+        const txRef = parsed?.queryParams?.tx_ref;
+        if (typeof txRef === "string" && TX_REF_PATTERN.test(txRef)) {
+          void setPendingPayment({
+            txRef,
+            planId: plan?.id ?? "",
+            createdAt: Date.now(),
+            userId: currentUserId,
+          }).then(() => verifyPayment(txRef));
         }
       } catch {
         // Ignore unparseable deep links.
       }
     });
     return () => subscription.remove();
-  }, [verifyPayment]);
+  }, [currentUserId, plan?.id, verifyPayment]);
 
   const onRefresh = async () => {
     setRefreshing(true);
@@ -224,6 +347,7 @@ export default function SubscriptionScreen() {
     try {
       setPaying(true);
       setError("");
+      setActiveTxRef(null);
       setPaymentStatus("checking");
 
       const { data, error: paymentError } = await supabase.functions.invoke(
@@ -242,16 +366,33 @@ export default function SubscriptionScreen() {
         txRef: data.txRef,
         planId: plan.id,
         createdAt: Date.now(),
+        userId: currentUserId,
       });
+      setActiveTxRef(data.txRef);
 
-      // Open the checkout in a regular browser. We deliberately do NOT await a
-      // deep-link callback: custom-scheme redirects are blocked by OPay/bank
-      // browsers and would lose the auth session. The server confirms the
-      // payment when the user comes back (AppState / deep link / mount).
-      await WebBrowser.openBrowserAsync(data.checkoutUrl).catch(() => {
-        // The browser may already be closed by the time this resolves; the
-        // payment is still confirmed via verifyPayment on return.
-      });
+      // Checkout returns through verify-payment -> the website's payment
+      // return page -> haven://agent/subscription. Waiting on an auth session
+      // keeps the browser in the app's task and closes it as soon as that
+      // deep link comes back (or when the user returns to the app).
+      try {
+        await WebBrowser.openAuthSessionAsync(
+          data.checkoutUrl,
+          PAYMENT_RETURN_URL,
+          {
+            createTask: false,
+            showTitle: true,
+            toolbarColor: "#FFFFFF",
+            controlsColor: accentColour,
+            dismissButtonStyle: "close",
+          },
+        );
+      } catch {
+        // Fall back to the system browser. The stored pending payment and
+        // AppState listener still confirm the payment when the user returns.
+        await WebBrowser.openBrowserAsync(data.checkoutUrl, {
+          createTask: false,
+        }).catch(() => Linking.openURL(data.checkoutUrl));
+      }
 
       // Confirm immediately in case Flutterwave redirects before the webhook
       // arrives, then rely on AppState / deep-link for the final confirmation.
@@ -262,7 +403,7 @@ export default function SubscriptionScreen() {
           ? err.message
           : "Unable to initialize payment. Please try again.",
       );
-      setPaymentStatus("failed");
+      setPaymentStatus("idle");
     } finally {
       setPaying(false);
     }
@@ -272,11 +413,9 @@ export default function SubscriptionScreen() {
   const paymentNotice =
     paymentStatus === "success"
       ? "Payment confirmed. Your membership is now active."
-      : paymentStatus === "cancelled"
-        ? "Payment cancelled. No membership charge was completed."
-        : paymentStatus === "failed"
-          ? "We could not confirm the payment. Refresh the page to check your membership."
-          : "";
+      : paymentStatus === "failed"
+        ? "We could not confirm the payment. If you were charged, contact support."
+        : "";
 
   return (
     <SafeAreaView style={styles.screen} edges={["top", "bottom"]}>
@@ -316,11 +455,13 @@ export default function SubscriptionScreen() {
           </Text>
         </View>
 
-        {paymentNotice || paymentStatus === "checking" || paymentStatus === "pending" ? (
+        {paymentNotice ||
+        paymentStatus === "checking" ||
+        paymentStatus === "pending" ? (
           <View
             style={[
               styles.paymentNotice,
-              paymentStatus === "cancelled" && styles.paymentNoticeMuted,
+              paymentStatus === "failed" && styles.paymentNoticeError,
               paymentStatus === "checking" && styles.paymentNoticeMuted,
               paymentStatus === "pending" && styles.paymentNoticeMuted,
             ]}
@@ -331,13 +472,13 @@ export default function SubscriptionScreen() {
               ) : (
                 <HugeiconsIcon
                   icon={
-                    paymentStatus === "cancelled"
-                      ? HelpCircleIcon
+                    paymentStatus === "failed"
+                      ? Alert02Icon
                       : CheckmarkBadge01Icon
                   }
                   size={18}
                   color={
-                    paymentStatus === "cancelled" ? "#777777" : accentColour
+                    paymentStatus === "failed" ? "#C0392B" : accentColour
                   }
                 />
               )}
@@ -346,8 +487,8 @@ export default function SubscriptionScreen() {
               selectable
               style={[
                 styles.paymentNoticeText,
-                (paymentStatus === "cancelled" ||
-                  paymentStatus === "checking" ||
+                paymentStatus === "failed" && styles.paymentNoticeTextError,
+                (paymentStatus === "checking" ||
                   paymentStatus === "pending") &&
                   styles.paymentNoticeTextMuted,
               ]}
@@ -359,12 +500,9 @@ export default function SubscriptionScreen() {
                     ? "Still confirming your payment. You can close this screen."
                     : "")}
             </Text>
-            {paymentStatus === "pending" && (
+            {paymentStatus === "pending" && activeTxRef && (
               <Pressable
-                onPress={() => {
-                  const pending = getPendingPayment();
-                  void pending.then((p) => p && verifyPayment(p.txRef));
-                }}
+                onPress={() => void verifyPayment(activeTxRef)}
                 style={styles.checkButton}
               >
                 <Text style={styles.checkButtonText}>Check payment status</Text>
@@ -630,6 +768,9 @@ const styles = StyleSheet.create({
   paymentNoticeMuted: {
     backgroundColor: "#F2F2F2",
   },
+  paymentNoticeError: {
+    backgroundColor: "#FDF6F6",
+  },
   paymentNoticeIcon: {
     width: 34,
     height: 34,
@@ -647,6 +788,9 @@ const styles = StyleSheet.create({
   },
   paymentNoticeTextMuted: {
     color: "#666666",
+  },
+  paymentNoticeTextError: {
+    color: "#8A2E27",
   },
   checkButton: {
     marginLeft: 12,

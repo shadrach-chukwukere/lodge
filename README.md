@@ -31,6 +31,8 @@ EXPO_PUBLIC_GOOGLE_IOS_URL_SCHEME=com.googleusercontent.apps...
 
 Run **all of `sql.txt`** in the Supabase SQL Editor. It creates the schema, RLS policies, storage buckets, realtime publication (`lodges` + `lodge_media` only), follower notifications and the Expo push trigger.
 
+If you use the admin website, also run `website/supabase/admin.sql` and `database/account_deletion_requests.sql` in the Supabase SQL editor. The app's account deletion requests wait there for admin approval before any account is removed.
+
 No seed data is inserted. Sign in, become an agent from the Properties screen, and publish the first listing.
 
 ## 3. Google sign-in

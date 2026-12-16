@@ -18,6 +18,7 @@ import {
   updateProfileRow,
   upgradeToAgent as upgradeProfileToAgent,
 } from "./profiles";
+import { getErrorMessage } from "./errors";
 import { signInWithGoogle, signOutGoogle } from "./google";
 import { unregisterPushToken } from "./push";
 import { supabase } from "./supabase";
@@ -31,6 +32,7 @@ type AuthContextValue = {
   session: Session | null;
   user: User | null;
   profile: Profile | null;
+  profileError: string | null;
   initializing: boolean;
   signIn: (asAgent?: boolean) => Promise<void>;
   signOut: () => Promise<void>;
@@ -45,8 +47,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const [session, setSession] = useState<Session | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
+  const [profileError, setProfileError] = useState<string | null>(null);
   const [initializing, setInitializing] = useState(true);
   const agentOnSignIn = useRef(false);
+  const sessionRef = useRef(session);
+
+  // Keep the latest session for callbacks without re-running effects on token refresh.
+  useEffect(() => {
+    sessionRef.current = session;
+  }, [session]);
 
   // Keep the Supabase session fresh while the app is in the foreground.
   useEffect(() => {
@@ -82,7 +91,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const { data } = supabase.auth.onAuthStateChange((_event, next) => {
       if (!active) return;
       setSession(next);
-      if (!next) setProfile(null);
+      if (!next) {
+        setProfile(null);
+        setProfileError(null);
+      }
     });
 
     return () => {
@@ -91,33 +103,46 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  const loadProfile = useCallback(async (userId: string, user: User | null) => {
+    let next = await fetchProfile(userId);
+
+    if (!next) {
+      if (!user) throw new Error("Could not load your profile.");
+      next = await ensureProfile(user, agentOnSignIn.current);
+    } else if (agentOnSignIn.current && next.role !== "agent") {
+      next = await upgradeProfileToAgent(userId);
+    }
+
+    agentOnSignIn.current = false;
+    return next;
+  }, []);
+
+  const userId = session?.user.id;
+
   useEffect(() => {
-    const user = session?.user;
-    if (!user) return;
+    if (!userId) return;
 
     let active = true;
 
     (async () => {
       try {
-        let next = await fetchProfile(user.id);
-
-        if (!next) {
-          next = await ensureProfile(user, agentOnSignIn.current);
-        } else if (agentOnSignIn.current && next.role !== "agent") {
-          next = await upgradeProfileToAgent(user.id);
+        const next = await loadProfile(userId, sessionRef.current?.user ?? null);
+        if (active) {
+          setProfile(next);
+          setProfileError(null);
         }
-
-        agentOnSignIn.current = false;
-        if (active) setProfile(next);
-      } catch {
-        if (active) setProfile(null);
+      } catch (error) {
+        if (active) {
+          setProfile(null);
+          setProfileError(getErrorMessage(error));
+        }
       }
     })();
 
     return () => {
       active = false;
     };
-  }, [session?.user]);
+  }, [loadProfile, userId]);
 
   const signIn = useCallback(async (asAgent = false) => {
     agentOnSignIn.current = asAgent;
@@ -139,16 +164,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await signOutGoogle().catch(() => {});
     await supabase.auth.signOut().catch(() => {});
     setProfile(null);
+    setProfileError(null);
     queryClient.clear();
   }, [queryClient, session?.user.id]);
 
   const refreshProfile = useCallback(async () => {
-    const userId = session?.user.id;
-    if (!userId) return;
+    const currentUserId = sessionRef.current?.user.id;
+    if (!currentUserId) return;
 
-    const next = await fetchProfile(userId);
-    setProfile(next);
-  }, [session?.user.id]);
+    try {
+      const next = await loadProfile(
+        currentUserId,
+        sessionRef.current?.user ?? null,
+      );
+      setProfile(next);
+      setProfileError(null);
+    } catch (error) {
+      setProfileError(getErrorMessage(error));
+    }
+  }, [loadProfile]);
 
   const updateProfile = useCallback(
     async (patch: ProfilePatch) => {
@@ -157,16 +191,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       const next = await updateProfileRow(userId, patch);
       setProfile(next);
+      setProfileError(null);
     },
     [session?.user.id],
   );
 
   const upgradeToAgent = useCallback(async () => {
-    const userId = session?.user.id;
-    if (!userId) return;
+    const currentUserId = session?.user.id;
+    if (!currentUserId) return;
 
-    const next = await upgradeProfileToAgent(userId);
+    const next = await upgradeProfileToAgent(currentUserId);
     setProfile(next);
+    setProfileError(null);
     await queryClient.invalidateQueries({ queryKey: ["agent-overview"] });
   }, [queryClient, session?.user.id]);
 
@@ -175,6 +211,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       session,
       user: session?.user ?? null,
       profile,
+      profileError,
       initializing,
       signIn,
       signOut,
@@ -185,6 +222,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [
       session,
       profile,
+      profileError,
       initializing,
       signIn,
       signOut,

@@ -3,10 +3,8 @@ import PropertySheet from "@/components/property-sheet";
 import { Sheet } from "@/components/sheet";
 import Button from "@/components/ui/button";
 import { accentColour } from "@/constants/color";
-import { useHaptics } from "@/hooks/use-haptics";
 import { useProperties } from "@/hooks/use-lodges";
 import { useAuth } from "@/lib/auth";
-import { getErrorMessage } from "@/lib/errors";
 import { formatNaira } from "@/lib/format";
 import type { Lodge } from "@/lib/types";
 import {
@@ -23,7 +21,6 @@ import { router } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   FlatList,
   Pressable,
   StyleSheet,
@@ -33,16 +30,14 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 export default function PropertiesScreen() {
-  const { profile, upgradeToAgent } = useAuth();
+  const { profile } = useAuth();
   const insets = useSafeAreaInsets();
-  const haptics = useHaptics();
   const query = useProperties(profile?.id);
 
   const sheetRef = useRef<BottomSheetModal>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [editing, setEditing] = useState<Lodge | null>(null);
   const [sheetKey, setSheetKey] = useState(0);
-  const [upgrading, setUpgrading] = useState(false);
 
   const isAgent = profile?.role === "agent";
   const properties = query.data ?? [];
@@ -59,18 +54,6 @@ export default function PropertiesScreen() {
 
   const closeSheet = () => {
     sheetRef.current?.dismiss();
-  };
-
-  const becomeAgent = async () => {
-    setUpgrading(true);
-    try {
-      await upgradeToAgent();
-      await haptics.success();
-    } catch (error) {
-      Alert.alert("Could not upgrade account", getErrorMessage(error));
-    } finally {
-      setUpgrading(false);
-    }
   };
 
   return (
@@ -108,14 +91,12 @@ export default function PropertiesScreen() {
             </View>
             <Text style={styles.upgradeTitle}>Become an agent</Text>
             <Text style={styles.upgradeText}>
-              Publish lodges, manage your listings and reach students looking
-              for a place. It takes one tap.
+              Choose a membership plan to publish lodges, manage your listings
+              and reach students looking for a place.
             </Text>
             <Button
-              title={upgrading ? "Upgrading..." : "Upgrade to agent"}
-              onPress={() => void becomeAgent()}
-              loading={upgrading}
-              disabled={upgrading}
+              title="View membership plans"
+              onPress={() => router.push("/agent/subscription" as never)}
               style={styles.upgradeButton}
             />
           </View>

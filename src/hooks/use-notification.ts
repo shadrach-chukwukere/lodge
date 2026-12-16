@@ -4,7 +4,7 @@ import { registerPushToken } from "@/lib/push";
 import * as Notifications from "expo-notifications";
 import { router } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert, Linking } from "react-native";
+import { Alert, AppState, Linking } from "react-native";
 
 export function usePushNotifications() {
   const { profile, updateProfile } = useAuth();
@@ -12,6 +12,15 @@ export function usePushNotifications() {
   const [permissionGranted, setPermissionGranted] = useState<boolean | null>(
     null,
   );
+
+  const refreshPermission = useCallback(async () => {
+    try {
+      const permission = await Notifications.getPermissionsAsync();
+      setPermissionGranted(permission.granted);
+    } catch {
+      // Leave the current state unchanged if permissions cannot be read.
+    }
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -25,8 +34,16 @@ export function usePushNotifications() {
     };
   }, []);
 
+  // Re-check after the user returns from system settings.
+  useEffect(() => {
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") void refreshPermission();
+    });
+    return () => subscription.remove();
+  }, [refreshPermission]);
+
   const enabled = Boolean(
-    profile?.push_enabled && permissionGranted !== false,
+    profile?.push_enabled && permissionGranted === true,
   );
 
   const setEnabled = useCallback(
