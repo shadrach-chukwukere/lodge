@@ -13,8 +13,35 @@ const getSecretKey = () => {
   return Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
 };
 
-const redirectToReturn = (status: string, txRef?: string) => {
-  const url = new URL(`${SITE_URL}/payment/return`);
+const wantsJson = (req: Request) =>
+  new URL(req.url).searchParams.get("format") === "json";
+
+const respond = (
+  req: Request,
+  status: "success" | "pending" | "failed",
+  txRef?: string,
+) => {
+  if (wantsJson(req)) {
+    const paymentStatus = status === "success" ? "successful" : status;
+
+    return Response.json(
+      {
+        verified: status === "success",
+        status: paymentStatus,
+        payment: {
+          status: paymentStatus,
+        },
+      },
+      {
+        status: 200,
+        headers: {
+          "Cache-Control": "no-store",
+        },
+      },
+    );
+  }
+
+  const url = new URL("/payment/return", SITE_URL);
 
   url.searchParams.set("status", status);
 
@@ -33,14 +60,14 @@ const redirectToReturn = (status: string, txRef?: string) => {
 
 Deno.serve(async (req) => {
   if (req.method !== "GET") {
-    return redirectToReturn("failed");
+    return respond(req, "failed");
   }
 
   const url = new URL(req.url);
   const txRef = url.searchParams.get("tx_ref");
 
   if (!txRef || !/^FUTO_[0-9a-f-]{36}$/i.test(txRef)) {
-    return redirectToReturn("failed");
+    return respond(req, "failed");
   }
 
   try {
@@ -50,7 +77,8 @@ Deno.serve(async (req) => {
 
     if (!supabaseUrl || !serviceRoleKey || !flutterwaveSecret) {
       console.error("Payment verification environment variables are missing.");
-      return redirectToReturn("failed", txRef);
+
+      return respond(req, "failed", txRef);
     }
 
     const supabaseAdmin = createClient(supabaseUrl, serviceRoleKey, {
@@ -68,12 +96,18 @@ Deno.serve(async (req) => {
 
     if (paymentError || !payment) {
       console.error("Payment not found:", paymentError);
-      return redirectToReturn("failed", txRef);
+
+      return respond(req, "failed", txRef);
     }
 
     // Already confirmed.
     if (payment.status === "successful") {
-      return redirectToReturn("success", payment.tx_ref);
+      return respond(req, "success", payment.tx_ref);
+    }
+
+    // Do not reprocess payments already marked as failed.
+    if (payment.status === "failed" || payment.status === "cancelled") {
+      return respond(req, "failed", txRef);
     }
 
     // Verify directly with Flutterwave.
@@ -85,6 +119,7 @@ Deno.serve(async (req) => {
           Authorization: `Bearer ${flutterwaveSecret}`,
           Accept: "application/json",
         },
+        signal: AbortSignal.timeout(15000),
       },
     );
 
@@ -92,7 +127,8 @@ Deno.serve(async (req) => {
 
     if (!verificationResponse.ok || verification.status !== "success") {
       console.error("Flutterwave verification failed:", verification);
-      return redirectToReturn("pending", txRef);
+
+      return respond(req, "pending", txRef);
     }
 
     const transaction = verification.data;
@@ -113,17 +149,14 @@ Deno.serve(async (req) => {
         expectedCurrency: payment.currency,
       });
 
-      return redirectToReturn("failed", txRef);
+      return respond(req, "failed", txRef);
     }
 
     // Payment is not yet successful.
     if (transaction?.status !== "successful") {
       const status = String(transaction?.status ?? "pending");
 
-      return redirectToReturn(
-        status === "failed" ? "failed" : "pending",
-        txRef,
-      );
+      return respond(req, status === "failed" ? "failed" : "pending", txRef);
     }
 
     // Update only pending payments.
@@ -141,6 +174,7 @@ Deno.serve(async (req) => {
 
     if (updateError) {
       console.error("Payment update failed:", updateError);
+
       throw new Error("Could not update payment status.");
     }
 
@@ -157,9 +191,11 @@ Deno.serve(async (req) => {
       }
     }
 
-    return redirectToReturn("success", txRef);
+    // The database trigger activates the agent entitlement.
+    return respond(req, "success", txRef);
   } catch (error) {
     console.error("Verify payment error:", error);
-    return redirectToReturn("pending", txRef);
+
+    return respond(req, "pending", txRef);
   }
 });
