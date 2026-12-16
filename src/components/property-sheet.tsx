@@ -3,15 +3,12 @@ import Button from "@/components/ui/button";
 import Input from "@/components/ui/input";
 import TextArea from "@/components/ui/textarea";
 import { useHaptics } from "@/hooks/use-haptics";
-import {
-  useDeleteLodge,
-  useSaveLodge,
-} from "@/hooks/use-lodges";
+import { useDeleteLodge, useSaveLodge } from "@/hooks/use-lodges";
 import type { SelectedMedia } from "@/hooks/use-media-picker";
 import { getErrorMessage } from "@/lib/errors";
 import { digitsOnly, formatPrice } from "@/lib/format";
-import type { Lodge, LodgeCondition, LodgeMedia } from "@/lib/types";
 import { Cancel01Icon, Delete02Icon } from "@/lib/icons";
+import type { Lodge, LodgeCondition, LodgeMedia } from "@/lib/types";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import { Image } from "expo-image";
 import { useState } from "react";
@@ -42,9 +39,7 @@ export default function PropertySheet({ lodge, userId, onDone }: Props) {
   const [name, setName] = useState(lodge?.name ?? "");
   const [area, setArea] = useState(lodge?.area ?? "");
   const [location, setLocation] = useState(lodge?.location ?? "");
-  const [price, setPrice] = useState(
-    lodge ? String(lodge.priceAmount) : "",
-  );
+  const [price, setPrice] = useState(lodge ? String(lodge.priceAmount) : "");
   const [condition, setCondition] = useState<LodgeCondition>(
     lodge?.condition ?? "New",
   );
@@ -270,11 +265,7 @@ export default function PropertySheet({ lodge, userId, onDone }: Props) {
                     hitSlop={6}
                     accessibilityLabel="Remove media"
                   >
-                    <HugeiconsIcon
-                      icon={Cancel01Icon}
-                      size={14}
-                      color="#FFF"
-                    />
+                    <HugeiconsIcon icon={Cancel01Icon} size={14} color="#FFF" />
                   </Pressable>
                 </View>
               ))}
@@ -307,7 +298,9 @@ export default function PropertySheet({ lodge, userId, onDone }: Props) {
         </View>
 
         <Button
-          title={busy ? "Saving..." : lodge ? "Save changes" : "Publish property"}
+          title={
+            busy ? "Saving..." : lodge ? "Save changes" : "Publish property"
+          }
           onPress={save}
           loading={busy}
           disabled={busy}

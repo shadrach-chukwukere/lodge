@@ -32,10 +32,12 @@ export default function Index() {
   return (
     <ScreenContainer
       backgroundColor="#FFFFFF"
-      scrollEnabled={false}
+      scrollEnabled={true}
       edges={["left", "right"]}
       keyboardAvoiding={false}
       contentContainerStyle={styles.content}
+      refreshing={feed.isRefetching && !feed.isFetchingNextPage}
+      onRefresh={() => void feed.refetch()}
     >
       <HomeHeader
         firstName={firstName(profile?.full_name)}
@@ -55,8 +57,6 @@ export default function Index() {
               saved: !isSaved(lodge.id),
             })
           }
-          refreshing={feed.isRefetching && !feed.isFetchingNextPage}
-          onRefresh={() => void feed.refetch()}
           onEndReached={() => {
             if (feed.hasNextPage && !feed.isFetchingNextPage) {
               void feed.fetchNextPage();
