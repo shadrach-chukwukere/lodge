@@ -14,8 +14,8 @@
     },
     "preview": {
       "distribution": "internal",
-      "autoIncrement": true,
       "channel": "preview",
+      "autoIncrement": true,
       "android": {
         "buildType": "apk"
       }
@@ -23,16 +23,6 @@
     "production": {
       "autoIncrement": true,
       "channel": "production"
-    },
-    "development-ios-simulator": {
-      "developmentClient": true,
-      "ios": {
-        "simulator": true
-      },
-      "channel": "development-ios-simulator"
     }
-  },
-  "submit": {
-    "production": {}
   }
 }

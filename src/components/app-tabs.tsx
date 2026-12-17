@@ -1,3 +1,4 @@
+import { accentColour } from "@/constants/color";
 import {
   HeartIcon,
   Home01Icon,
@@ -247,7 +248,7 @@ const styles = StyleSheet.create({
     position: "absolute",
     top: PADDING,
     left: PADDING,
-    backgroundColor: "rgba(15,15,18,0.9)",
+    backgroundColor: accentColour,
   },
   item: {
     alignItems: "center",
