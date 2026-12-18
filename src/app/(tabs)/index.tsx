@@ -10,6 +10,7 @@ import {
 import { useUnreadCount } from "@/hooks/use-notifications";
 import { useAuth } from "@/lib/auth";
 import { firstName } from "@/lib/format";
+import { ObserveInteractiveMarker } from "expo-observe";
 import { router } from "expo-router";
 import {
   ActivityIndicator,
@@ -39,6 +40,7 @@ export default function Index() {
       refreshing={feed.isRefetching && !feed.isFetchingNextPage}
       onRefresh={() => void feed.refetch()}
     >
+      {!feed.isLoading && <ObserveInteractiveMarker />}
       <HomeHeader
         firstName={firstName(profile?.full_name)}
         avatar={profile?.avatar_url ?? undefined}

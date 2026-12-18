@@ -4,6 +4,7 @@ import { useAuth } from "@/lib/auth";
 import { getErrorMessage } from "@/lib/errors";
 import { GoogleSignInCancelled } from "@/lib/google";
 import { Image } from "expo-image";
+import { ObserveInteractiveMarker } from "expo-observe";
 import { router, Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import * as WebBrowser from "expo-web-browser";
@@ -99,6 +100,7 @@ export default function StartScreen() {
 
   return (
     <View style={styles.screen}>
+      <ObserveInteractiveMarker />
       <Stack.Screen options={{ headerShown: false }} />
       <StatusBar style="light" />
 

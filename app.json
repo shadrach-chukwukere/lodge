@@ -47,6 +47,7 @@
       "favicon": "./assets/images/favicon.png"
     },
     "plugins": [
+      "expo-observe",
       "expo-status-bar",
       ["expo-build-properties"],
       "expo-web-browser",
