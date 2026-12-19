@@ -17,7 +17,7 @@
       "package": "com.haven.app",
       "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
-        "backgroundColor": "#0077BE",
+        "backgroundColor": "#ffffff",
         "foregroundImage": "./assets/images/adaptive-icon.png",
         "monochromeImage": "./assets/images/adaptive-icon.png"
       },
@@ -70,7 +70,7 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#0077BE",
+          "backgroundColor": "#ffffff",
           "image": "./assets/images/adaptive-icon.png",
           "imageWidth": 180
         }
